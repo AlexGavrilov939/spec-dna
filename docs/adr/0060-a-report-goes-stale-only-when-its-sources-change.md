@@ -8,7 +8,7 @@ Status: accepted under the owner's word of 2026-12-30.
 
 ## Context and Problem Statement
 
-The stamp of a test report holds the hash of the whole code tree ([ADR 0024](0024-test-report-as-evidence.md)). On a synthetic tree of 0.10.4 with 2 reports, one comment added to a file of the second suite made both reports stale (SD614). A project with more than one test suite must run each suite again after each edit of code.
+The stamp of a test report holds the hash of the whole code tree ([ADR 0024](0024-test-report-as-evidence.md)). On a synthetic tree of 0.10.4 with 2 reports, one comment added to a file of the second suite made both reports stale (SD614).
 
 ## Decision Outcome
 
@@ -32,15 +32,15 @@ reports = ["out/engine.xml"]
 paths = ["src/engine/**", "tests/engine/**"]
 ```
 
-- `reports` and `paths` are lists of globs, and each list has at least 1 entry. A key that is missing, empty or not a list of strings, an unknown key, and a bad glob are a configuration error (exit code 3), as for `[evidence]`. A `reports` glob follows the rules of `[evidence] reports`. A `paths` glob is a path from the root of the repository: it is not absolute, it has no `..` segment, and it has no control character. A glob matches as in `[evidence] reports` (`**`, `*` and `?`). A plain folder name matches that path only, so write `src/engine/**` for a folder.
+- `reports` and `paths` are lists of globs, and each list has at least 1 entry. A key that is missing, empty or not a list of strings, an unknown key, and a bad glob are a configuration error (exit code 3). A `paths` glob is a path from the root of the repository: it is not absolute, it has no `..` segment, and it has no control character. A glob matches as in `[evidence] reports` (`**`, `*` and `?`). A plain folder name matches that path only, so write `src/engine/**` for a folder.
 - A report that `[evidence] reports` matches has the scope of each table whose `reports` glob matches its path. With more than 1 table, the scope is the union of their `paths`. A report with no matching table has no scope.
-- A table with no matching report has no effect. A table has no effect while `[evidence] reports` is empty.
+- A table that no report matches has no effect, and no table has one while `[evidence] reports` is empty.
 
 ### The scope of a report
 
-The scope paths are the entries of the code tree whose path a `paths` glob of the scope matches. The code tree is the same list as for the whole-tree hash: the tracked files, with the rules of `[evidence] tree-exclude`, the folders of the `intent` layer, `.spec-dna/`, the tool files and the reports. So a `paths` glob that matches only a Markdown file matches nothing, and a file that git does not track counts only after `git add`.
+The scope paths are the entries of the code tree whose path a `paths` glob of the scope matches. The code tree is the same list as for the whole-tree hash: the tracked files, with the rules of `[evidence] tree-exclude`, the folders of the `intent` layer, `.spec-dna/`, the tool files and the reports. So a `paths` glob that matches only a Markdown file matches nothing, and a file counts only after `git add`.
 
-The scope globs are the `paths` of the matching tables, each with the leading and the trailing `/` cut, sorted by their bytes, with no duplicate. The scope id is the hash (the first 8 bytes of SHA-256 as 16 hexadecimal digits, as for the tree) of the text `spec-dna-scope 1\n` and then each scope glob and `\n`.
+The scope globs are the `paths` of the matching tables, each with the leading and the trailing `/` cut, sorted by their bytes, with no duplicate. The scope id is the hash (as for the tree) of the text `spec-dna-scope 1\n` and then each scope glob and `\n`.
 
 The scoped hash is the hash of this text:
 
@@ -50,7 +50,7 @@ scope <scope id>
 <mode> <object id><TAB><path>      one line for each scope path, in the order of the bytes of the path
 ```
 
-The lines of the entries are the lines of the whole-tree hash, with the same mode and object id. So:
+The entry lines are those of the whole-tree hash. So:
 
 - an edit of a scope path, an added path, a removed path, a path moved out of the scope or into it, and a rename change the text;
 - an edit outside the scope does not;
@@ -84,7 +84,7 @@ With `--json`, each object of `reports` has a field `scope`: `null`, or an objec
 
 ### The limit of the test files
 
-A tag proves a requirement through a case of a fresh report. The scope is the choice of the project: if it leaves out the test file of a case, an edit of that file leaves the report fresh. spec-dna does not check that the scope holds the test files of the report. The docs say so. `evidence stamp` and `evidence run` warn for a case whose `file` is a path of the code tree outside the scope. A `file` that is absolute or has `..`, and a case with no `file`, give no warning.
+A tag proves a requirement through a case of a fresh report. The scope is the choice of the project: if it leaves out the test file of a case, an edit of that file leaves the report fresh. spec-dna does not check that the scope holds the test files of the report. `evidence stamp` and `evidence run` warn for a case whose `file` is a path of the code tree outside the scope. A `file` that is absolute or has `..`, and a case with no `file`, give no warning.
 
 ### Consequences
 
