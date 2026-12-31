@@ -1,0 +1,109 @@
+format = 2
+change = "system-checks"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "docs/commands.md", "docs/config.md", "docs/diagnostics.md", "docs/profiles.md", "schema/spec-dna.schema.json", "system.ignore", "tests/cli.rs", "tests/common/mod.rs", "tests/system_build.rs"]
+paths = ["src/config.rs", "src/diag.rs", "src/main.rs", "src/system.rs", "src/system_check.rs", "tests/system_checks.rs"]
+tree = "0779d54c02b6dd5d"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "a4a4c02eced8db22"
+session = "89b90507-6f7e-42ed-8d8b-e8c3aded9c1c"
+agent = "acceptor"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 1: `cargo test --test system_checks` gives 47 passed, 0 failed. `reference`, `docs_links`, `changelog`, `readme` and the unit tests of `system` pass too. The unit tests named `config` pass (208) when the GIT_CONFIG variables of the environment, which set another e-mail, are unset."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 2, rule 1: 320 random trees with no table `[system]` (documents, intents, plans, stamped reports, with and without `[[evidence.scope]]`, 3 profiles, some with a `docs/system` folder and a broken `.spec-dna/system.json`): 7360 paired runs of `check`, `status`, `context`, `show`, `evidence stamp`, `next`, `classify`, `finish --dry-run`, `accept --brief` and `stats` against 0.11.0. No difference in stdout, stderr, exit code or stamp bytes. The exit code of `check` and the set of SD614 agree with an oracle of the generator."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 3, rule 10: 20,000 files and 200 elements, a repository for each case with its own committed configuration, median of 25 mixed runs: no table 325 ms, `src/pkgN/**` 442 ms (1.36 times), `**/pkgN/**` 501 ms (1.54 times). The machine was noisy: 0.11.0 on the tree with no table took 426 ms. By the minimum of the runs the ratios are 1.28 and 1.31."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 6 to 10: 250 random models against an oracle in Python with its own glob matcher: `*`, `?`, `**`, `./`, a leading `/`, `..`, a backslash, empty, `!`, braces, dot-files, spaces, non-ASCII, `ignore`, siblings, top elements, and `paths` of a wrong type. The findings, the counts, the first paths and the order are equal in each case (875 SD653, 133 SD654, 114 SD655)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: an absent export or stamp, an edited export, junk, empty, an array, no `id`, a number as `kind`, bad UTF-8, 200,000 nested levels, a bad, empty or BOM stamp, a CRLF stamp (accepted), another pin, no pin, a folder, no permission, a dangling link, a link loop, a link to `/dev/zero`, 64 MiB and 1 byte more. Each gives at most 1 finding of the code that the rule names."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4 (8): a source that is edited, deleted or new and untracked gives SD651, and the old bytes make the export fresh again."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 2 and 3: the 3 profiles, a rule for the group and for a code (exit 1 on an error, also in `lite`), a group that is off, `--base`, `--staged`, `--all` and `--json`. Each finding is new, also when the base has it. With each code off, the export is not opened. A pin that differs from the binary gives exit 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The real LikeC4 1.62.0: `system build` and `check` with nested elements, a hyphen in a name, 2 top elements, non-ASCII paths, a string and an array in `paths`, and a model of 0 elements. The findings are right, a second build is byte-equal, and a model with an error keeps the old export. LikeC4 exports the boolean `true` as the string \"true\", so that element gets SD655."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The index: a file deleted on disk, a rename, a case-only rename, an untracked file, a merge conflict (counted once), a submodule, a linked worktree, a run in a subfolder, no commit, and names with a line end and a backtick."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd exports: ids with quotes, an empty id, a duplicate key, metadata that is a string, a bad relation, 5000 globs in 1 element, and a glob with 8 `**`. No crash and no slow run."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A named pipe at the path of the export: `check` waits with no end (see the finding)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 132
+text = "A named pipe at the path of the export makes `check` hang: a run with a limit of 5 s did not end, because the file is opened with no test of its type. SD652 would be right (rule 4, cause 3). Not a blocker: it needs a pipe at an ignored path and the table `[system]`, it loses no data, and no tree of 0.11.0 is affected."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/diag.rs"
+line = 139
+text = "text: the fix text of SD652 says that the finding can come from a file that is not a regular file. A run shows that this is not true of a named pipe (`check` hangs) or of a link to a good export (no finding). It is true of a folder."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 7
+text = "text: the first line of `[Unreleased]` says that `ignore` is `globs, read and checked only`. This is not true after this change: with `ignore = [\"gen\"]`, SD653 skips `gen/`. The next line of the same list says so."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "schema/spec-dna.schema.json"
+line = 319
+text = "text: the description of `system.ignore` says `A command reads them in a later release`. This is not true after this change: `check` reads the globs for SD653."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/system-checks/plan.md"
+text = "text: task t2 names `cargo test --lib config`. The run stops with `no library targets found in package`. `cargo test --bins config` runs the tests."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_check.rs"
+text = "The message of SD655 lists each glob of the element: 5000 globs give a line of 69 kB. SD653 stops at 3 paths."
