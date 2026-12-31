@@ -24,8 +24,6 @@ fn answers(level: &str) -> String {
     if level != "none" {
         text.push_str("harness-skills = [\"brainstorm\", \"specify\", \"clarify\", \"write-plan\", \"execute\", \"tdd\", \"review\", \"verify\", \"finish\", \"debug\", \"post-mortem\"]\n");
         text.push_str("harness-review-md = true\n");
-        // The lint reads the files of the advisor too, so it turns it on (D97).
-        text.push_str("harness-models = [\"advisor=fable\"]\n");
     }
     if level == "full" {
         text.push_str("evals = \"skeleton\"\n");
@@ -182,7 +180,6 @@ fn every_generated_markdown_file_passes_the_lint() {
         ".claude/skills/spec-dna/SKILL.md",
         ".claude/skills/spec-dna-review/SKILL.md",
         ".claude/agents/Explore.md",
-        ".claude/agents/fallback-advisor.md",
         ".claude/agents/implementer.md",
         ".claude/agents/model-team.md",
         "docs/intent/prd/intent.md",

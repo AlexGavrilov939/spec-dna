@@ -59,7 +59,6 @@ impl Level {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Orchestrator,
-    Advisor,
     Verifier,
     /// The agent that reviews a finished change and writes its record (design
     /// 0.8.0, D3 and D71). It comes with the skill `review` where the acceptance
@@ -72,9 +71,8 @@ pub enum Role {
 }
 
 impl Role {
-    pub const ALL: [Role; 8] = [
+    pub const ALL: [Role; 7] = [
         Role::Orchestrator,
-        Role::Advisor,
         Role::Verifier,
         Role::Acceptor,
         Role::Researcher,
@@ -87,7 +85,6 @@ impl Role {
     pub fn key(self) -> &'static str {
         match self {
             Role::Orchestrator => "orchestrator",
-            Role::Advisor => "advisor",
             Role::Verifier => "verifier",
             Role::Acceptor => "acceptor",
             Role::Researcher => "researcher",
@@ -109,7 +106,6 @@ impl Role {
     pub fn default_model(self) -> &'static str {
         match self {
             Role::Orchestrator | Role::Verifier | Role::Acceptor => "opus",
-            Role::Advisor => "fable",
             Role::Researcher | Role::Helper => "haiku",
             Role::Implementer | Role::CodeSimplifier => "sonnet",
         }
@@ -117,7 +113,7 @@ impl Role {
 
     pub fn default_effort(self) -> Effort {
         match self {
-            Role::Orchestrator | Role::Advisor => Effort::XHigh,
+            Role::Orchestrator => Effort::XHigh,
             Role::Helper => Effort::Inherit,
             _ => Effort::High,
         }
@@ -262,13 +258,8 @@ pub struct RoleCfg {
     pub role: Role,
     pub model: Model,
     pub effort: Effort,
-    /// The advisor only: the model of the `fallback-advisor` agent.
-    pub agent: Model,
     /// The orchestrator only: the models of `fallbackModel`.
     pub fallback: Vec<String>,
-    /// The acceptor only: the key `advisor` as the file has it. `None`: no key,
-    /// and the profile gives the value ([`Harness::acceptor_advisor`]).
-    pub advisor: Option<bool>,
 }
 
 impl RoleCfg {
@@ -277,17 +268,11 @@ impl RoleCfg {
             role,
             model: Model::Id(role.default_model().to_string()),
             effort: role.default_effort(),
-            agent: if role == Role::Advisor {
-                Model::Id("opus".into())
-            } else {
-                Model::None
-            },
             fallback: if role == Role::Orchestrator {
                 vec!["opus".into(), "sonnet".into()]
             } else {
                 Vec::new()
             },
-            advisor: None,
         }
     }
 }
@@ -489,6 +474,26 @@ impl Protect {
 /// The path of the review policy file (`[harness] review-md`).
 pub const REVIEW: &str = "REVIEW.md";
 
+/// The model that 0.10.4 wrote into `advisorModel` for a table with no entry
+/// `advisor` or an entry with no `claude-code`.
+const LEGACY_ADVISOR_MODEL: &str = "fable";
+
+/// The agent file that 0.10.4 wrote for the advisor. 0.11.0 generates no such
+/// file, and `upgrade` removes an unedited one (ADR 0062).
+pub const LEGACY_ADVISOR_AGENT: &str = ".claude/agents/fallback-advisor.md";
+
+/// The entry `advisor` of `[harness.roles]`. spec-dna reads it for 2 reasons:
+/// SD508 names a model in it, and `upgrade` must know the value that 0.10.4
+/// wrote into `advisorModel`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdvisorEntry {
+    /// True if the file has the entry.
+    pub row: bool,
+    /// The model of the entry: its `claude-code` value, `fable` when the entry
+    /// has no such key (0.10.4), and `None` for `none` and `inherit`.
+    pub model: Option<String>,
+}
+
 /// The `[harness]` table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Harness {
@@ -499,6 +504,9 @@ pub struct Harness {
     pub fanout_cap: u32,
     /// One entry for each role, in the order of `Role::ALL`.
     pub roles: Vec<RoleCfg>,
+    /// The entry `advisor` of `[harness.roles]`, as the file has it. The role
+    /// ended in 0.11.0 (ADR 0062): the entry sets nothing that `init` writes.
+    pub advisor: AdvisorEntry,
     /// The effort for each model alias, for a switch with `/model`.
     pub efforts: Vec<(String, Effort)>,
     /// The stage skills to write, in the order of `Skill`.
@@ -544,10 +552,6 @@ pub struct Harness {
     /// the list empty, and `toml_section` does not write it.
     #[allow(dead_code)] // The hook `protect-tests` (step 4, S4) reads it.
     pub tests: Vec<String>,
-    /// True: `[change] policy` is `none`, so no change has a class. Only `init`
-    /// sets it, for `warnings`. Each other reader has false, so `upgrade` gives
-    /// no warning of it. `toml_section` does not write it.
-    pub no_change_class: bool,
 }
 
 pub const DEFAULT_CONTEXT_METER: [u32; 2] = [300_000, 600_000];
@@ -578,18 +582,6 @@ pub fn model_id(model: &str) -> Option<String> {
     )
 }
 
-/// The rank of a known alias: a higher number is a stronger model.
-fn rank(model: &str) -> Option<u8> {
-    let alias = model.split('[').next().unwrap_or(model);
-    match alias {
-        "fable" => Some(4),
-        "opus" => Some(3),
-        "sonnet" => Some(2),
-        "haiku" => Some(1),
-        _ => None,
-    }
-}
-
 /// Returns true if a deny entry removes the whole tool: the tool name, or the
 /// name with a rule that matches every use (`Tool(*)`, `Tool(**)`).
 fn denies(deny: &[String], tool: &str) -> bool {
@@ -598,11 +590,6 @@ fn denies(deny: &[String], tool: &str) -> bool {
             || d.strip_prefix(tool)
                 .is_some_and(|r| r == "(*)" || r == "(**)")
     })
-}
-
-/// Returns true if a model id has the word `haiku`, in any case.
-pub fn is_haiku(model: &str) -> bool {
-    model.to_ascii_lowercase().contains("haiku")
 }
 
 fn token(s: &str, key: &str, what: &str) -> Result<(), String> {
@@ -722,6 +709,7 @@ impl Harness {
             subagent_meter: DEFAULT_SUBAGENT_METER,
             fanout_cap: DEFAULT_FANOUT_CAP,
             roles: Role::ALL.iter().map(|r| RoleCfg::new(*r)).collect(),
+            advisor: AdvisorEntry::default(),
             efforts: vec![("sonnet".into(), Effort::High)],
             skills: Vec::new(),
             profile: Profile::Standard,
@@ -735,7 +723,6 @@ impl Harness {
             card_agents: None,
             intent_dirs: Vec::new(),
             tests: Vec::new(),
-            no_change_class: false,
         }
     }
 
@@ -783,14 +770,26 @@ impl Harness {
             && (c.model != d.model || c.effort != d.effort)
     }
 
-    /// The key `advisor` of the role `acceptor` as the run time reads it: the
-    /// value of the file, or the default of the profile when the key is absent.
-    /// The default is `true` in `strict` and `false` in the other profiles (D81
-    /// item 2). With `false`, the agent file has the line `ACCEPTOR_NO_ADVISOR`.
-    pub fn acceptor_advisor(&self) -> bool {
-        self.cfg(Role::Acceptor)
-            .advisor
-            .unwrap_or_else(|| default_acceptor_advisor(self.profile))
+    /// The advisor model that the file names, for SD508: the entry `advisor` of
+    /// `[harness.roles]` with a model (ADR 0062).
+    pub fn named_advisor(&self) -> Option<&str> {
+        self.advisor.model.as_deref()
+    }
+
+    /// The advisor model that spec-dna 0.10.4 used for this configuration: the
+    /// value that it wrote into `advisorModel` and the model that prices the
+    /// calls of a past session. It is the model of the entry, or `fable` when
+    /// the file has no entry (the default of 0.10.4). `None`: the entry is
+    /// `none` or `inherit`, or the level is `none`, which wrote no key.
+    pub fn written_advisor_model(&self) -> Option<&str> {
+        if self.level == Level::None {
+            return None;
+        }
+        match (&self.advisor.model, self.advisor.row) {
+            (Some(m), _) => Some(m),
+            (None, false) => Some(LEGACY_ADVISOR_MODEL),
+            (None, true) => None,
+        }
     }
 
     /// Returns true if the level includes the role and the role is not off.
@@ -872,13 +871,7 @@ impl Harness {
 
     /// True if `generated_files` has the agent file of `def`.
     fn writes_agent(&self, def: &AgentDef) -> bool {
-        let c = self.cfg(def.role);
-        let model = if def.role == Role::Advisor {
-            &c.agent
-        } else {
-            &c.model
-        };
-        self.level != Level::None && self.on(def.role) && *model != Model::None
+        self.level != Level::None && self.on(def.role)
     }
 
     /// Reads the `[harness]` table. With level `none`, it still reads the other
@@ -983,6 +976,13 @@ impl Harness {
                 return Err(gone.config_message());
             }
             for (key, rv) in roles {
+                if key == "advisor" {
+                    let rt = rv
+                        .as_table()
+                        .ok_or_else(|| format!("`harness.roles.{key}` must be a table"))?;
+                    h.advisor = parse_advisor_entry(rt)?;
+                    continue;
+                }
                 let role = Role::from_key(key).ok_or_else(|| {
                     let keys: Vec<&str> = Role::ALL.iter().map(|r| r.key()).collect();
                     format!(
@@ -1037,19 +1037,7 @@ impl Harness {
         if self.level == Level::None {
             return out;
         }
-        let (orch, adv) = (self.cfg(Role::Orchestrator), self.cfg(Role::Advisor));
-        if let (Model::Id(o), Model::Id(a)) = (&orch.model, &adv.model)
-            && let (Some(ro), Some(ra)) = (rank(o), rank(a))
-            && ra < ro
-        {
-            out.push(format!(
-                "the advisor ({a}) ranks below the main model ({o}); advice from a weaker model has little value"
-            ));
-        }
-        // The line asks for a consult only in a `higher-risk` change (D97, item 6).
-        if self.on(Role::Advisor) && self.no_change_class {
-            out.push("the advisor is on, and the policy `none` has no change of class `higher-risk`, so the model-team line asks for no consult; write advisor=none, or choose the policy three-class or two-class".to_string());
-        }
+        let orch = self.cfg(Role::Orchestrator);
         if let Model::Id(o) = &orch.model
             && orch.effort != Effort::Inherit
             && model_id(o).is_none()
@@ -1125,17 +1113,11 @@ impl Harness {
         {
             let c = self.cfg(r);
             let mut parts = vec![format!("claude-code = {}", quote(c.model.name()))];
-            if r == Role::Advisor {
-                parts.push(format!("agent = {}", quote(c.agent.name())));
-            }
             if r != Role::Helper {
                 parts.push(format!("effort = {}", quote(c.effort.name())));
             }
             if r == Role::Orchestrator {
                 parts.push(format!("fallback = [{}]", strs(&c.fallback)));
-            }
-            if let (Role::Acceptor, Some(b)) = (r, c.advisor) {
-                parts.push(format!("advisor = {b}"));
             }
             s += &format!("{} = {{ {} }}\n", r.key(), parts.join(", "));
         }
@@ -1145,11 +1127,6 @@ impl Harness {
         }
         s
     }
-}
-
-/// The default of the key `advisor` of the role `acceptor` by profile (D81 item 2).
-pub(crate) fn default_acceptor_advisor(profile: Profile) -> bool {
-    profile == Profile::Strict
 }
 
 fn quote(s: &str) -> String {
@@ -1165,6 +1142,32 @@ fn toml_key(s: &str) -> String {
     } else {
         quote(s)
     }
+}
+
+/// Reads the entry `advisor` of `[harness.roles]`. The role ended in 0.11.0, so
+/// the entry has no rule on its model, but its keys are those of 0.10.4.
+fn parse_advisor_entry(t: &toml::Table) -> Result<AdvisorEntry, String> {
+    let mut f = Fields::new(t, "harness.roles.advisor.");
+    let model = f.opt_str("claude-code")?;
+    if let Some(m) = &model {
+        token(m, "harness.roles.advisor.claude-code", "a model")?;
+    }
+    if let Some(a) = f.opt_str("agent")? {
+        token(&a, "harness.roles.advisor.agent", "a model")?;
+    }
+    if let Some(e) = f.opt_str("effort")? {
+        Effort::from_name(&e).ok_or_else(|| {
+            "`harness.roles.advisor.effort` must be \"low\", \"medium\", \"high\", \"xhigh\", \"max\" or \"inherit\"".to_string()
+        })?;
+    }
+    f.done()?;
+    // An entry with no `claude-code` had the model `fable` in 0.10.4.
+    let model = match model.as_deref() {
+        None => Some(LEGACY_ADVISOR_MODEL.to_string()),
+        Some("none" | "inherit") => None,
+        Some(_) => model,
+    };
+    Ok(AdvisorEntry { row: true, model })
 }
 
 fn parse_role(role: Role, t: &toml::Table) -> Result<RoleCfg, String> {
@@ -1187,18 +1190,13 @@ fn parse_role(role: Role, t: &toml::Table) -> Result<RoleCfg, String> {
             )
         })?;
     }
-    if role == Role::Advisor
-        && let Some(s) = f.opt_str("agent")?
-    {
-        cfg.agent = model(&s, "agent")?;
-    }
+    // The key `advisor` of the entry `acceptor` ended in 0.11.0 (ADR 0062). The
+    // file still parses, and nothing reads the value.
     if role == Role::Acceptor
         && let Some(v) = f.take("advisor")
     {
-        cfg.advisor = Some(
-            v.as_bool()
-                .ok_or_else(|| format!("`{prefix}advisor` must be true or false"))?,
-        );
+        v.as_bool()
+            .ok_or_else(|| format!("`{prefix}advisor` must be true or false"))?;
     }
     if role == Role::Orchestrator
         && let Some(v) = f.take("fallback")
@@ -1220,20 +1218,8 @@ fn parse_role(role: Role, t: &toml::Table) -> Result<RoleCfg, String> {
     }
     f.done()?;
     let key = |k: &str| format!("`{prefix}{k}`");
-    match (role, &cfg.model) {
-        (Role::Orchestrator, Model::None) => {
-            return Err(format!("{} cannot be \"none\"", key("claude-code")));
-        }
-        (Role::Advisor, Model::Inherit) => {
-            return Err(format!("{} cannot be \"inherit\"", key("claude-code")));
-        }
-        (Role::Advisor, Model::Id(m)) if is_haiku(m) => {
-            return Err(format!(
-                "{} cannot be \"{m}\": the advisor model cannot be haiku",
-                key("claude-code")
-            ));
-        }
-        _ => {}
+    if role == Role::Orchestrator && cfg.model == Model::None {
+        return Err(format!("{} cannot be \"none\"", key("claude-code")));
     }
     if role == Role::Orchestrator && cfg.effort == Effort::Max {
         return Err(format!("{} cannot be \"max\"", key("effort")));
@@ -1259,25 +1245,7 @@ impl AgentDef {
     }
 }
 
-const AGENT_DEFS: [AgentDef; 6] = [
-    AgentDef {
-        role: Role::Advisor,
-        name: "fallback-advisor",
-        tools: &["Read", "Bash"],
-        omit_claude_md: false,
-        description: "Gives advice at a decision point - the approach to take, the cause of a repeated error, or whether a task is complete. It reads files and runs read-only commands. It never edits. Use it when the advisor tool is not available.",
-        body: r"You give advice to the main session. You do not see its conversation. Use only the brief and the repository. Do not change files or git state.
-
-1. Read the goal, the current state, the options and the question in the brief.
-2. Verify each fact that your advice needs. Read the file or run a read-only command. If a fact is missing, ask for it and stop.
-3. Prefer the simplest option that meets the goal. Name the risk that can make it fail.
-
-Answer in 200 words or fewer:
-
-- Advice: the next 1 to 3 steps.
-- Reason: the evidence for them.
-- Risk: what can fail, and the check that shows it.",
-    },
+const AGENT_DEFS: [AgentDef; 5] = [
     AgentDef {
         role: Role::Verifier,
         name: "verifier",
@@ -1469,7 +1437,7 @@ fn render_agent(
     effort: Effort,
     deny: &[String],
     profile: Profile,
-    (advisor, hook): (bool, bool),
+    hook: bool,
 ) -> String {
     let mut s = format!(
         "---\nname: {}\ndescription: {}\nmodel: {}\n",
@@ -1497,13 +1465,7 @@ fn render_agent(
     } else {
         body.to_string()
     };
-    // The acceptor with `advisor = false` has one more paragraph (D81 item 3).
-    let line = if def.role == Role::Acceptor && !advisor {
-        format!("{}\n\n", harness_text::ACCEPTOR_NO_ADVISOR)
-    } else {
-        String::new()
-    };
-    s += &format!("---\n\n{body}\n\n{line}{SCRATCH_RULES}\n");
+    s += &format!("---\n\n{body}\n\n{SCRATCH_RULES}\n");
     format!("{s}\n{}\n", marker_text(&s))
 }
 
@@ -1548,19 +1510,6 @@ fn team_page(h: &Harness) -> String {
         shown(&c(Role::Orchestrator).model),
         eff(c(Role::Orchestrator).effort)
     ));
-    if h.on(Role::Advisor) {
-        rows.push(format!(
-            "| advisor | `advisorModel` in `{SETTINGS}` | {} | - |",
-            shown(&c(Role::Advisor).model)
-        ));
-        if c(Role::Advisor).agent != Model::None {
-            rows.push(format!(
-                "| advisor fallback | `{AGENTS_DIR}fallback-advisor.md` | {} | {} |",
-                shown(&c(Role::Advisor).agent),
-                eff(c(Role::Advisor).effort)
-            ));
-        }
-    }
     for r in [
         Role::Verifier,
         Role::Acceptor,
@@ -1597,29 +1546,12 @@ fn team_page(h: &Harness) -> String {
         "# Model team\n\nThis page describes the agent harness of this project for people. Agents do not need to read it.\n\n| Role | File or setting | Model | Effort |\n| --- | --- | --- | --- |\n{}\n",
         rows.join("\n")
     );
-    if h.on(Role::Advisor) {
-        let adv = h.cfg(Role::Advisor);
-        s += "\n## Advisor\n\nAt each consult, the advisor reads the whole context. The price of the advisor model applies.";
-        // The page of `lite` is the page of 0.7.1 (D76).
-        if h.profile != Profile::Lite {
-            s += " The model-team line of `CLAUDE.md` asks the main session to consult it only in a change of class `higher-risk`. This is a rule of text: no hook and no check enforces it, and each subagent gets the advisor of its session.";
-        }
-        if adv.agent != Model::None {
-            s += " If the advisor tool is missing, fails or declines, the main model briefs `fallback-advisor`.";
-        }
-        s += "\n";
-    }
     s += "\n## Subagent model\n\nA subagent that has no model of its own uses the helper model. An Agent tool call with a `model` parameter overrides it.\n";
     if !h.cfg(Role::Orchestrator).fallback.is_empty() {
         s += "\n## Outage\n\n`fallbackModel` replaces the main model only when it is overloaded or not available.\n";
     }
-    if let (true, Model::Id(m)) = (h.on(Role::Advisor), &h.cfg(Role::Advisor).model) {
-        s += &format!(
-            "\n## No access to the advisor model\n\nRun `/model {m}` once and approve the usage billing. Then select the main model again. Until then, `fallback-advisor` gives the advice.\n"
-        );
-    }
-    s += "\n## Precedence\n\nThis project file has priority over the user settings. The options `--model`, `--effort` and `--advisor`, and a resumed session, have priority over this project file.\n";
-    s += "\n## Reload\n\nClaude Code reloads `advisorModel`, `fallbackModel`, `env` and the `.claude/agents` directory while it runs. Claude Code reads `model` and `modelSettings` only when a session starts.\n";
+    s += "\n## Precedence\n\nThis project file has priority over the user settings. The options `--model` and `--effort`, and a resumed session, have priority over this project file.\n";
+    s += "\n## Reload\n\nClaude Code reloads `fallbackModel`, `env` and the `.claude/agents` directory while it runs. Claude Code reads `model` and `modelSettings` only when a session starts.\n";
     if !h.skills.is_empty() {
         // The stage skills and the event skills are named apart (D2).
         let named = |kind: SkillKind| -> Vec<String> {
@@ -1732,13 +1664,7 @@ fn team_page(h: &Harness) -> String {
             hooks_version(h)
         );
     }
-    // A team with no advisor has no step on it, also in `lite` (ADR 0032). With
-    // the advisor, the list is the list of 0.7.1.
-    s += if h.on(Role::Advisor) {
-        "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Run `/advisor`. It shows the advisor.\n3. Type `@`. The list shows the agents.\n4. Run `/tasks`. It lists the running agents.\n5. When Claude consults the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice.\n6. Run `/usage`. It shows the cost of each model.\n"
-    } else {
-        "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n"
-    };
+    s += "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n";
     s += "\nGenerated by spec-dna. Change `[harness]` in `spec-dna.toml` and run `spec-dna init --reconfigure`.\n";
     format!("{s}\n{}\n", marker_text(&s))
 }
@@ -1795,11 +1721,7 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
             continue;
         }
         let c = h.cfg(def.role);
-        let model = if def.role == Role::Advisor {
-            &c.agent
-        } else {
-            &c.model
-        };
+        let model = &c.model;
         if *model == Model::None {
             continue;
         }
@@ -1816,7 +1738,7 @@ pub fn generated_files(h: &Harness) -> Vec<Generated> {
                 c.effort,
                 &h.deny,
                 h.profile,
-                (h.acceptor_advisor(), h.approvals_hook_on()),
+                h.approvals_hook_on(),
             ),
             agent: Some(def.name),
             skill: None,
@@ -2070,6 +1992,7 @@ pub fn is_output_path(path: &str) -> bool {
         || path == REVIEW
         || OLD_AGENT_PATHS.contains(&path)
         || OLD_SKILL_PATHS.contains(&path)
+        || path == LEGACY_ADVISOR_AGENT
         || path
             .strip_prefix(AGENTS_DIR)
             .and_then(|r| r.strip_suffix(".md"))
@@ -2088,17 +2011,10 @@ fn shown_model(m: &Model) -> String {
 
 /// The text of the model-team line, without the marker.
 fn claude_body(h: &Harness) -> String {
-    let adv = h.on(Role::Advisor);
     let mut s = format!(
         "Model team: {} builds. ",
         shown_model(&h.cfg(Role::Orchestrator).model)
     );
-    if adv {
-        s += &format!(
-            "The advisor ({}) gives advice and writes no code. ",
-            shown_model(&h.cfg(Role::Advisor).model)
-        );
-    }
     if h.on(Role::Verifier) {
         s += &format!(
             "`verifier` ({}) tests finished work. ",
@@ -2110,13 +2026,6 @@ fn claude_body(h: &Harness) -> String {
             "`Explore` ({}) searches. ",
             shown_model(&h.cfg(Role::Researcher).model)
         );
-    }
-    if adv {
-        // The rule of `higher-risk` is text only (D98): no hook sees a consult.
-        s += "Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large. ";
-        if h.cfg(Role::Advisor).agent != Model::None {
-            s += "If the advisor tool is missing, fails or declines, brief `fallback-advisor`. ";
-        }
     }
     if h.on(Role::Verifier) {
         s += "Run `verifier` before you say that a task is done. A trivial task needs only the one command that proves it. ";
@@ -2131,9 +2040,6 @@ fn claude_body(h: &Harness) -> String {
         s += "After the checks pass, give the diff to `code-simplifier`. ";
     }
     s += "Give a subagent that writes code or reviews work the model `sonnet` or `opus`, not `haiku`. For a small task that fits in this session, use no subagent. ";
-    if adv {
-        s += "If a file disagrees with the advice, tell the advisor in a second consult. ";
-    }
     s
 }
 
@@ -2443,9 +2349,6 @@ fn wants(h: &Harness) -> Vec<Want> {
                 Value::Arr(orch.fallback.iter().map(|m| s(m)).collect()),
             );
         }
-        if let (true, Model::Id(m)) = (h.on(Role::Advisor), &h.cfg(Role::Advisor).model) {
-            put(&mut w, &["advisorModel"], s(m));
-        }
         if let (true, Model::Id(m)) = (h.on(Role::Helper), &h.cfg(Role::Helper).model) {
             put(&mut w, &["env", "CLAUDE_CODE_SUBAGENT_MODEL"], s(m));
         }
@@ -2671,17 +2574,15 @@ fn satisfied(doc: &Value, want: &Want) -> bool {
     }
 }
 
-/// Removes `advisorModel` when the new configuration turns off the advisor of
-/// the old one and the value is the model of the old one (ADR 0032). With the
-/// key, Claude Code keeps an advisor that the configuration no longer names.
-/// Another value is the value of a person, so it stays. Returns true if the key
-/// goes.
-fn remove_advisor_model(doc: &mut Value, old: &Harness, new: &Harness) -> bool {
-    let on = |h: &Harness| h.level != Level::None && h.on(Role::Advisor);
-    let Model::Id(was) = &old.cfg(Role::Advisor).model else {
+/// Removes `advisorModel` when its value is the one that 0.10.4 wrote for the
+/// old configuration (ADR 0062). Another value is the value of a person, so it
+/// stays. With no old configuration, spec-dna wrote nothing, so nothing goes.
+/// Returns true if the key goes.
+fn remove_advisor_model(doc: &mut Value, old: Option<&Harness>) -> bool {
+    let Some(was) = old.and_then(Harness::written_advisor_model) else {
         return false;
     };
-    if !on(old) || on(new) || doc.get("advisorModel").as_str() != Some(was) {
+    if doc.get("advisorModel").as_str() != Some(was) {
         return false;
     }
     let Value::Obj(fields) = doc else {
@@ -3167,6 +3068,30 @@ pub fn plan(
             }
         }
     }
+    // 0.10.4 wrote the agent of the advisor. The role ended in 0.11.0 (ADR
+    // 0062), so `upgrade` removes an unedited file and keeps an edited one.
+    // `Mode::Reconfigure` does it in the loop above.
+    if mode == Mode::Upgrade
+        && new.level != Level::None
+        && let Some(t) = get(LEGACY_ADVISOR_AGENT)
+    {
+        match file_marker(t) {
+            Some(m) if m.edited() => plan.kept.push(format!(
+                "kept {LEGACY_ADVISOR_AGENT}: edited by hand (SD501), and the advisor role ended; delete the file if you do not need it"
+            )),
+            Some(_) => plan.changes.push(FileChange {
+                path: LEGACY_ADVISOR_AGENT.to_string(),
+                action: Action::Remove,
+                note: "the advisor role ended in 0.11.0".into(),
+                text: String::new(),
+            }),
+            // An own file, or a symbolic link (git holds the path of its
+            // target as the text): spec-dna did not write it.
+            None => plan.kept.push(format!(
+                "kept {LEGACY_ADVISOR_AGENT}: no marker (an own file or a symbolic link), so spec-dna did not write it, and the advisor role ended; delete the file if you do not need it"
+            )),
+        }
+    }
     copy_changes(&mut plan, existing, &expected, new, mode);
     // At the level `none`, the copies are the only files. The line of
     // `CLAUDE.md` and the settings stay as they are, unless an earlier harness
@@ -3320,15 +3245,19 @@ fn settings_change(
             && new.card_hook_on();
         apply_want(&mut doc, w, mode == Mode::Reconfigure || off);
     }
-    let mut advisor_removed = false;
+    // At the level `none`, only `--reconfigure` changes the settings (ADR 0062).
+    let advisor_gate = new.level != Level::None || mode == Mode::Reconfigure;
+    let advisor_removed = advisor_gate && remove_advisor_model(&mut doc, old);
+    // 0.10.4 wrote the key, so a configuration that existed may own a key that
+    // stays: its value is not the one that 0.10.4 wrote (ADR 0062).
+    if advisor_gate && old.is_some() && *doc.get("advisorModel") != Value::Null {
+        plan.kept.push(
+            "kept advisorModel: its value is not the one that spec-dna 0.10.4 wrote for this configuration, and spec-dna no longer sets it; remove it by hand if you do not want it"
+                .to_string(),
+        );
+    }
     if let Some(old) = old {
-        // The keys as the file has them, without a key that goes.
-        let mut left = before.clone();
-        if mode == Mode::Reconfigure && remove_advisor_model(&mut doc, old, new) {
-            advisor_removed = true;
-            remove_advisor_model(&mut left, old, new);
-        }
-        plan.kept.extend(kept_keys(&left, old, new));
+        plan.kept.extend(kept_keys(&before, old, new));
     }
     if doc == before {
         return Ok(());
@@ -3498,13 +3427,12 @@ pub fn check(h: &Harness, files: &[(String, String)]) -> Vec<Diag> {
                 "the configuration does not generate this file, and it has an edit; delete the file, or delete its marker line to keep it as a file of the project".into(),
             ));
         } else {
-            out.push(d(
-                Code::AdapterOutdated,
-                p,
-                1,
-                "file",
-                "the configuration does not generate this file; run `spec-dna init --reconfigure` to remove it".into(),
-            ));
+            let fix = if p == LEGACY_ADVISOR_AGENT {
+                "the advisor role ended in 0.11.0; run `spec-dna upgrade` to remove it, or delete the file (`upgrade` keeps a symbolic link)"
+            } else {
+                "the configuration does not generate this file; run `spec-dna init --reconfigure` to remove it"
+            };
+            out.push(d(Code::AdapterOutdated, p, 1, "file", fix.into()));
         }
     }
     if h.level == Level::None {
@@ -3995,7 +3923,7 @@ mod tests {
         assert_eq!(
             command_of(&h, "subagent-card").as_deref(),
             Some(
-                "spec-dna hook subagent-card --agent=fallback-advisor --agent=verifier --agent=Explore --agent=general-purpose --agent=builder 2>/dev/null || true"
+                "spec-dna hook subagent-card --agent=verifier --agent=Explore --agent=general-purpose --agent=builder 2>/dev/null || true"
             )
         );
         assert_eq!(
@@ -4074,7 +4002,13 @@ opus = "xhigh"
             h.cfg(Role::Orchestrator).fallback,
             vec!["sonnet".to_string()]
         );
-        assert!(!h.on(Role::Advisor));
+        assert_eq!(
+            h.advisor,
+            AdvisorEntry {
+                row: true,
+                model: None
+            }
+        );
         assert_eq!(h.cfg(Role::Verifier).model, Model::Inherit);
         assert_eq!(h.cfg(Role::Researcher).model, Model::Id("haiku".into()));
         assert_eq!(h.efforts, vec![("opus".to_string(), Effort::XHigh)]);
@@ -4083,7 +4017,7 @@ opus = "xhigh"
 
     #[test]
     fn rejects_each_bad_value() {
-        let cases: [(&str, &str); 27] = [
+        let cases: [(&str, &str); 26] = [
             ("", "`harness.level` is required"),
             ("level = \"max\"", "must be \"none\""),
             ("level = 1", "must be a string"),
@@ -4133,14 +4067,6 @@ opus = "xhigh"
                 "cannot be \"max\"",
             ),
             (
-                "level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"haiku\" }",
-                "cannot be \"haiku\"",
-            ),
-            (
-                "level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"inherit\" }",
-                "cannot be \"inherit\"",
-            ),
-            (
                 "level = \"lean\"\n[harness.roles]\norchestrator = { fallback = [\"none\"] }",
                 "cannot hold",
             ),
@@ -4157,26 +4083,29 @@ opus = "xhigh"
                 "`harness.efforts.sonnet` must be",
             ),
             (
-                "level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"claude-haiku-4-5\" }",
-                "cannot be \"claude-haiku-4-5\"",
-            ),
-            (
                 "level = \"lean\"\ndeny = [\"Read\", \"Bash\"]",
-                "removes each tool of the agent `fallback-advisor`",
+                "removes each tool of the agent `verifier`",
             ),
             (
-                "level = \"full\"\ndeny = [\"Read\", \"Grep\", \"Glob\", \"Bash\", \"WebFetch\", \"WebSearch\"]\n[harness.roles]\nadvisor = { agent = \"none\" }\nverifier = { claude-code = \"none\" }",
+                "level = \"full\"\ndeny = [\"Read\", \"Grep\", \"Glob\", \"Bash\", \"WebFetch\", \"WebSearch\"]\n[harness.roles]\nverifier = { claude-code = \"none\" }",
                 "removes each tool of the agent `Explore`",
+            ),
+            (
+                "level = \"lean\"\n[harness.roles]\nadvisor = { effort = \"ultra\" }",
+                "`harness.roles.advisor.effort` must be",
+            ),
+            (
+                "level = \"lean\"\n[harness.roles]\nadvisor = { speed = \"fast\" }",
+                "unknown key `harness.roles.advisor.speed`",
             ),
         ];
         for (src, want) in cases {
             let e = parse(src).unwrap_err();
             assert!(e.contains(want), "{src:?}: {e}");
         }
-        // An agent that is off needs no tool. The advisor can be haiku in its agent.
-        parse("level = \"lean\"\ndeny = [\"Read\", \"Bash\"]\n[harness.roles]\nadvisor = { agent = \"none\" }\nverifier = { claude-code = \"none\" }").unwrap();
+        // An agent that is off needs no tool.
+        parse("level = \"lean\"\ndeny = [\"Read\", \"Bash\"]\n[harness.roles]\nverifier = { claude-code = \"none\" }\nacceptor = { claude-code = \"none\" }").unwrap();
         parse("level = \"none\"\ndeny = [\"Read\", \"Bash\"]").unwrap();
-        parse("level = \"lean\"\n[harness.roles]\nadvisor = { agent = \"haiku\" }").unwrap();
         // With level none the roles are not checked against the level.
         let h = parse("level = \"none\"\n[harness.roles]\nimplementer = {}").unwrap();
         assert_eq!(h.level, Level::None);
@@ -4485,11 +4414,10 @@ opus = "xhigh"
     }
 
     /// A `lean` configuration with the skill `review`, so it has the role
-    /// `acceptor`, and the key `advisor` as given.
-    fn with_advisor(advisor: Option<bool>) -> Harness {
+    /// `acceptor`.
+    fn with_review() -> Harness {
         let mut h = lean();
         h.skills = vec![Skill::Review];
-        h.cfg_mut(Role::Acceptor).advisor = advisor;
         h
     }
 
@@ -4504,7 +4432,6 @@ opus = "xhigh"
                 h.deny = vec!["NotebookEdit".into()];
                 h.context_meter.clear();
                 h.cfg_mut(Role::Verifier).model = Model::None;
-                h.cfg_mut(Role::Advisor).agent = Model::None;
                 h.cfg_mut(Role::Orchestrator).fallback.clear();
                 h.efforts.clear();
                 h
@@ -4535,13 +4462,10 @@ opus = "xhigh"
                 h.fix_limit = Some(0);
                 h
             },
-            // The key `advisor` of the acceptor: absent, true and false (D81).
-            with_advisor(None),
-            with_advisor(Some(true)),
-            with_advisor(Some(false)),
+            with_review(),
             {
-                // A kept entry keeps its `advisor`.
-                let mut h = with_advisor(Some(true));
+                // A kept entry of the acceptor.
+                let mut h = with_review();
                 h.skills.clear();
                 h.cfg_mut(Role::Acceptor).model = Model::Id("sonnet".into());
                 h
@@ -4554,117 +4478,95 @@ opus = "xhigh"
     }
 
     #[test]
-    fn the_acceptor_advisor_is_the_key_or_the_default_of_the_profile() {
-        // No key: false in `standard`, true in `strict` (D81 item 2).
-        for (profile, want) in [(Profile::Standard, false), (Profile::Strict, true)] {
-            let mut h = with_advisor(None);
+    fn the_acceptor_file_has_no_line_on_the_advisor() {
+        // The key `advisor` of the entry `acceptor` still parses, and it sets
+        // nothing (ADR 0062). Each profile gives a file with no word on it.
+        for profile in [Profile::Standard, Profile::Strict] {
+            let mut h = with_review();
             h.profile = profile;
-            assert_eq!(h.acceptor_advisor(), want, "{profile:?}");
-            // A key of the file wins in each profile.
-            for value in [true, false] {
-                h.cfg_mut(Role::Acceptor).advisor = Some(value);
-                assert_eq!(h.acceptor_advisor(), value, "{profile:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_line_of_the_acceptor_is_in_the_file_only_with_advisor_false() {
-        assert_eq!(harness_text::ACCEPTOR_NO_ADVISOR.len(), 141);
-        let acceptor = |h: &Harness| {
-            files(h)
+            let text = files(&h)
                 .into_iter()
                 .find(|(p, _)| p == ".claude/agents/acceptor.md")
                 .map(|(_, t)| t)
-                .unwrap()
+                .unwrap();
+            assert!(!text.to_lowercase().contains("advisor"), "{text}");
+        }
+        let with_key = |v: &str| {
+            parse(&format!(
+                "level = \"lean\"\nskills = [\"review\"]\n[harness.roles]\nacceptor = {{ advisor = {v} }}"
+            ))
+            .unwrap()
         };
-        let line = harness_text::ACCEPTOR_NO_ADVISOR;
-        let false_text = acceptor(&with_advisor(Some(false)));
-        let true_text = acceptor(&with_advisor(Some(true)));
-        assert_eq!(false_text.matches(line).count(), 1, "{false_text}");
-        assert_eq!(true_text.matches(line).count(), 0, "{true_text}");
-        // The line comes after the end of the steps and before the scratch rules.
-        let end = false_text.find("Do not fix it.\n\n").unwrap();
-        let at = false_text.find(line).unwrap();
-        let scratch = false_text.find("Scratch folder:").unwrap();
-        assert!(end < at && at < scratch, "{false_text}");
-        assert_eq!(&false_text[at + line.len()..][..2], "\n\n");
-        // No key: the text of the profile.
-        let mut h = with_advisor(None);
-        assert_eq!(acceptor(&h), false_text, "standard");
-        h.profile = Profile::Strict;
-        assert_eq!(acceptor(&h), true_text, "strict");
+        assert_eq!(files(&with_key("true")), files(&with_key("false")));
+        assert_eq!(files(&with_key("true")), files(&with_review()));
     }
 
     #[test]
-    fn the_key_advisor_alone_keeps_no_entry_where_the_role_is_off() {
-        // `lite` has no role `acceptor`. The key `advisor` alone writes no entry.
-        let mut h = with_advisor(Some(true));
-        h.profile = Profile::Lite;
-        assert!(
-            !h.toml_section().contains("acceptor"),
-            "{}",
-            h.toml_section()
-        );
-        // The skill `review` is off: the same.
-        let mut h = with_advisor(Some(false));
-        h.skills.clear();
-        assert!(
-            !h.toml_section().contains("acceptor"),
-            "{}",
-            h.toml_section()
-        );
-        // A model or an effort of a person keeps the entry with its key.
-        let mut h = with_advisor(Some(true));
-        h.profile = Profile::Lite;
-        h.cfg_mut(Role::Acceptor).effort = Effort::Low;
-        assert!(
-            h.toml_section().contains(
-                "acceptor = { claude-code = \"opus\", effort = \"low\", advisor = true }\n"
-            ),
-            "{}",
-            h.toml_section()
-        );
-        // No key: no `advisor` in the entry.
-        let h = with_advisor(None);
+    fn the_acceptor_entry_is_written_with_no_key_advisor() {
+        let h = with_review();
         assert!(
             h.toml_section()
                 .contains("acceptor = { claude-code = \"opus\", effort = \"high\" }\n"),
             "{}",
             h.toml_section()
         );
-    }
-
-    #[test]
-    fn warns_when_the_advisor_ranks_below_the_main_model() {
-        assert!(lean().warnings().is_empty());
-        let mut h = lean();
-        h.cfg_mut(Role::Advisor).model = Model::Id("sonnet".into());
-        let w = h.warnings();
-        assert_eq!(w.len(), 1);
-        assert!(w[0].contains("ranks below"), "{w:?}");
-        h.cfg_mut(Role::Advisor).model = Model::Id("my-model".into());
-        assert!(h.warnings().is_empty(), "an unknown model has no rank");
-        let mut h = lean();
-        h.cfg_mut(Role::Orchestrator).model = Model::Id("opus[1m]".into());
-        let w = h.warnings();
-        assert_eq!(w.len(), 1);
         assert!(
-            w[0].contains("effort of the main model is not written"),
-            "{w:?}"
+            !h.toml_section().contains("advisor"),
+            "{}",
+            h.toml_section()
         );
-        assert!(Harness::new(Level::None).warnings().is_empty());
+        // `lite` has no role `acceptor`: no entry.
+        let mut h = with_review();
+        h.profile = Profile::Lite;
+        assert!(!h.toml_section().contains("acceptor"));
     }
 
     #[test]
-    fn warns_when_the_advisor_is_on_and_no_change_has_a_class() {
-        let mut h = lean();
-        h.no_change_class = true;
-        let w = h.warnings();
-        assert_eq!(w.len(), 1, "{w:?}");
-        assert!(w[0].starts_with("the advisor is on"), "{w:?}");
-        h.cfg_mut(Role::Advisor).model = Model::None;
-        assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+    fn the_entry_advisor_parses_and_names_a_model_only_with_one() {
+        let entry = |row: &str| {
+            parse(&format!("level = \"lean\"\n[harness.roles]\n{row}"))
+                .unwrap()
+                .advisor
+        };
+        let none = AdvisorEntry::default();
+        assert_eq!(parse("level = \"lean\"").unwrap().advisor, none);
+        assert_eq!(parse("level = \"lean\"").unwrap().named_advisor(), None);
+        // The default entry of 0.10.4: no model.
+        let default =
+            entry("advisor = { claude-code = \"none\", agent = \"opus\", effort = \"xhigh\" }");
+        assert_eq!(
+            default,
+            AdvisorEntry {
+                row: true,
+                model: None
+            }
+        );
+        assert_eq!(entry("advisor = { claude-code = \"inherit\" }").model, None);
+        assert_eq!(
+            entry("advisor = { claude-code = \"fable\", agent = \"opus\" }").model,
+            Some("fable".to_string())
+        );
+        // An entry with no `claude-code` was `fable` in 0.10.4.
+        assert_eq!(
+            entry("advisor = { agent = \"none\" }").model,
+            Some("fable".to_string())
+        );
+        // The rules of 0.10.4 on the model are gone.
+        assert_eq!(
+            entry("advisor = { claude-code = \"haiku\" }").model,
+            Some("haiku".to_string())
+        );
+        // The harness writes no entry `advisor`, also when the file has one.
+        let h = parse("level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"fable\" }")
+            .unwrap();
+        assert!(
+            !h.toml_section().contains("advisor"),
+            "{}",
+            h.toml_section()
+        );
+        assert_eq!(h.written_advisor_model(), Some("fable"));
+        // With no entry, 0.10.4 wrote `fable`. With the entry `none`, it wrote nothing.
+        assert_eq!(lean().written_advisor_model(), Some("fable"));
     }
 
     #[test]
@@ -4695,7 +4597,6 @@ opus = "xhigh"
         assert!(denies(&deny(&["Bash(**)"]), "Bash"));
         assert!(!denies(&deny(&["Bash(rm:*)"]), "Bash"));
         assert!(!denies(&deny(&["BashX(*)"]), "Bash"));
-        assert!(is_haiku("Claude-HAIKU-4-5") && !is_haiku("opus"));
     }
 
     #[test]
@@ -4747,16 +4648,8 @@ opus = "xhigh"
         assert!(text.ends_with(" -->\n"));
         let m = file_marker(text).unwrap();
         assert_eq!(m.hash, hex(&hash_normalized(m.before)));
-        // The advisor file takes the agent model. Explore omits CLAUDE.md.
-        let adv = &f
-            .iter()
-            .find(|f| f.0.ends_with("fallback-advisor.md"))
-            .unwrap()
-            .1;
-        assert!(
-            adv.contains("\nmodel: opus\neffort: xhigh\ntools: Read, Bash\n---"),
-            "{adv}"
-        );
+        // Explore omits CLAUDE.md. The advisor has no file (ADR 0062).
+        assert!(!f.iter().any(|f| f.0.ends_with("fallback-advisor.md")));
         let ex = &f.iter().find(|f| f.0.ends_with("Explore.md")).unwrap().1;
         assert!(
             ex.contains(
@@ -4765,8 +4658,8 @@ opus = "xhigh"
             "{ex}"
         );
         // Lean has no writer. Full has both.
-        assert_eq!(f.len(), 4, "3 agent files and the team page");
-        assert_eq!(files(&full()).len(), 6);
+        assert_eq!(f.len(), 3, "2 agent files and the team page");
+        assert_eq!(files(&full()).len(), 5);
         // Texts have one-line descriptions without ": ".
         for def in &AGENT_DEFS {
             assert!(
@@ -4784,7 +4677,6 @@ opus = "xhigh"
         h.cfg_mut(Role::Verifier).model = Model::Inherit;
         h.cfg_mut(Role::Verifier).effort = Effort::Inherit;
         h.cfg_mut(Role::Implementer).model = Model::None;
-        h.cfg_mut(Role::Advisor).agent = Model::None;
         let f = files(&h);
         let names: Vec<&str> = f.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(
@@ -4808,14 +4700,10 @@ opus = "xhigh"
         assert!(page.starts_with("# Model team\n"));
         for want in [
             "| orchestrator | `model` in `.claude/settings.json` | opus | xhigh |",
-            "| advisor | `advisorModel` in `.claude/settings.json` | fable | - |",
-            "| advisor fallback | `.claude/agents/fallback-advisor.md` | opus | xhigh |",
             "| verifier | `.claude/agents/verifier.md` | opus | high |",
             "| code-simplifier | `.claude/agents/code-simplifier.md` | sonnet | high |",
             "| helper | `env.CLAUDE_CODE_SUBAGENT_MODEL` | haiku | - |",
             "## Outage",
-            "## No access to the advisor model",
-            "Run `/model fable` once",
             "## Precedence",
             "## Reload",
             "## Hooks",
@@ -4827,8 +4715,8 @@ opus = "xhigh"
         }
         assert!(has_marker(page));
         assert!(page.len() < 3 * 1024, "{} bytes", page.len());
+        assert!(!page.to_lowercase().contains("advisor"), "{page}");
         let mut h = lean();
-        h.cfg_mut(Role::Advisor).model = Model::None;
         h.context_meter.clear();
         h.subagent_meter = 0;
         h.fanout_cap = 0;
@@ -4841,57 +4729,44 @@ opus = "xhigh"
     }
 
     #[test]
-    fn the_check_list_names_the_advisor_only_where_it_is_on() {
-        // The list of 0.8.0, and the list of a team with no advisor.
-        const WITH: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Run `/advisor`. It shows the advisor.\n3. Type `@`. The list shows the agents.\n4. Run `/tasks`. It lists the running agents.\n5. When Claude consults the advisor, an `Advising` line shows. Press `Ctrl+O` to read the advice.\n6. Run `/usage`. It shows the cost of each model.\n\nGenerated by spec-dna.";
-        const WITHOUT: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n\nGenerated by spec-dna.";
+    fn the_check_list_has_no_step_on_the_advisor_in_each_profile() {
+        const LIST: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n\nGenerated by spec-dna.";
         let page = |h: &Harness| files(h).pop().unwrap().1;
-        let mut h = lean();
-        assert!(page(&h).contains(WITH), "{}", page(&h));
-        h.cfg_mut(Role::Advisor).model = Model::None;
-        assert!(page(&h).contains(WITHOUT), "{}", page(&h));
-        // `lite` with no advisor has no step on it either (ADR 0032). With the
-        // advisor, its page keeps the list of 0.7.1.
-        h.profile = Profile::Lite;
-        assert!(page(&h).contains(WITHOUT), "{}", page(&h));
-        h.cfg_mut(Role::Advisor).model = Model::Id("fable".into());
-        assert!(page(&h).contains(WITH), "{}", page(&h));
+        for profile in [Profile::Lite, Profile::Standard, Profile::Strict] {
+            let mut h = lean();
+            h.profile = profile;
+            assert!(page(&h).contains(LIST), "{profile:?}\n{}", page(&h));
+        }
     }
 
     #[test]
     fn claude_line_follows_the_roles() {
         let line = claude_line(&lean()).unwrap();
         assert!(!line.contains('\n'));
-        assert!(line.starts_with("Model team: opus builds. The advisor (fable) gives advice and writes no code. `verifier` (opus) tests finished work. `Explore` (haiku) searches. Consult the advisor"), "{line}");
-        // `upgrade` finds a file of the older rule by this text.
-        assert!(line.contains(crate::upgrade::ADVISOR_RULE), "{line}");
-        assert!(
-            team_page(&lean()).contains(crate::upgrade::ADVISOR_RULE),
-            "the team page names the rule"
-        );
-        // The advisor is for a `higher-risk` change only, as a rule of text.
-        assert!(
-            line.contains("Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. Each consult sends the whole context at the advisor price, so consult before the context grows large. If the advisor tool"),
-            "{line}"
-        );
-        assert!(line.contains(
-            "brief `fallback-advisor`. Run `verifier` before you say that a task is done."
-        ));
+        assert!(line.starts_with("Model team: opus builds. `verifier` (opus) tests finished work. `Explore` (haiku) searches. Run `verifier` before you say that a task is done."), "{line}");
+        // The advisor role ended in 0.11.0 (ADR 0062): no word of it, for each
+        // profile and level.
+        for h in [lean(), full(), with_review()] {
+            for profile in [Profile::Lite, Profile::Standard, Profile::Strict] {
+                let mut h = h.clone();
+                h.profile = profile;
+                let l = claude_line(&h).unwrap().to_lowercase();
+                assert!(!l.contains("advis") && !l.contains("consult"), "{l}");
+                let page = team_page(&h).to_lowercase();
+                assert!(!page.contains("advis"), "{page}");
+            }
+        }
         assert!(line.contains("`Explore`. Run a one-command search yourself. Give a subagent that writes code or reviews work the model `sonnet` or `opus`, not `haiku`."));
-        assert!(line.contains("tell the advisor in a second consult. <!-- spec-dna harness v"));
+        assert!(line.contains("use no subagent. <!-- spec-dna harness v"));
         assert!(!line.contains("implementer"));
         assert!(claude_line(&full()).unwrap().contains("Give a code change to `implementer`. After the checks pass, give the diff to `code-simplifier`. "));
         let mut h = lean();
-        h.cfg_mut(Role::Advisor).model = Model::None;
         h.cfg_mut(Role::Orchestrator).model = Model::Inherit;
         let line = claude_line(&h).unwrap();
         assert!(
             line.starts_with("Model team: the main model builds. `verifier`"),
             "{line}"
         );
-        for gone in ["advisor", "Advisor", "consult", "fallback-advisor"] {
-            assert!(!line.contains(gone), "{gone}: {line}");
-        }
         assert_eq!(claude_line(&Harness::new(Level::None)), None);
     }
 
@@ -4963,10 +4838,10 @@ opus = "xhigh"
         assert_eq!(c.action, Action::Create);
         assert_eq!(
             c.note,
-            "settings: modelSettings, model, fallbackModel, advisorModel, env, 2 hooks"
+            "settings: modelSettings, model, fallbackModel, env, 2 hooks"
         );
         assert_eq!(doc.get("model").as_str(), Some("opus"));
-        assert_eq!(doc.get("advisorModel").as_str(), Some("fable"));
+        assert_eq!(doc.get("advisorModel"), &Value::Null);
         assert_eq!(doc.get("fallbackModel").as_arr().len(), 2);
         assert_eq!(
             doc.get("env").get("CLAUDE_CODE_SUBAGENT_MODEL").as_str(),
@@ -5176,7 +5051,6 @@ opus = "xhigh"
         let old = lean();
         let t = installed(&old);
         let mut new = lean();
-        new.cfg_mut(Role::Advisor).model = Model::None;
         new.cfg_mut(Role::Orchestrator).model = Model::Id("sonnet".into());
         new.deny = vec![];
         let mut old2 = old.clone();
@@ -5200,42 +5074,173 @@ opus = "xhigh"
                 p.kept
             );
         }
-        for gone in ["kept model:", "advisorModel"] {
-            assert!(
-                !p.kept.iter().any(|k| k.contains(gone)),
-                "{gone}: {:?}",
-                p.kept
-            );
-        }
-        // The other scalars stay in the new text. The advisor goes, so its key
-        // goes too.
-        let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
-        let doc = json::parse(&c.text).unwrap();
-        assert_eq!(doc.get("advisorModel"), &Value::Null);
-        assert_eq!(doc.get("model").as_str(), Some("sonnet"));
-        assert!(c.note.ends_with(", advisorModel removed"), "{}", c.note);
-    }
-
-    #[test]
-    fn advisor_model_goes_only_when_reconfigure_turns_its_advisor_off() {
-        let old = lean();
-        let t = installed(&old);
-        let mut off = lean();
-        off.cfg_mut(Role::Advisor).model = Model::None;
-        // Another value is the value of a person, so it stays.
-        let mut other = t.clone();
-        let s = &mut other.iter_mut().find(|f| f.0 == SETTINGS).unwrap().1;
-        *s = s.replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"");
-        let p = plan(&other, Some(&old), &off, Mode::Reconfigure).unwrap();
         assert!(
-            p.kept.iter().any(|k| k.starts_with("kept advisorModel: ")),
+            !p.kept.iter().any(|k| k.contains("kept model:")),
             "{:?}",
             p.kept
         );
-        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
-            assert!(c.text.contains("\"advisorModel\": \"opus\""), "{}", c.text);
+        // The other scalars stay in the new text.
+        let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
+        let doc = json::parse(&c.text).unwrap();
+        assert_eq!(doc.get("model").as_str(), Some("sonnet"));
+    }
+
+    /// The files of a project that 0.10.4 wrote with an advisor model: the
+    /// installed files of `h`, `advisorModel` in the settings and a
+    /// `fallback-advisor.md` with a valid marker.
+    fn legacy_tree(h: &Harness, model: &str) -> Vec<(String, String)> {
+        let mut t = installed(h);
+        let s = &mut t.iter_mut().find(|f| f.0 == SETTINGS).unwrap().1;
+        let mut doc = json::parse(s).unwrap();
+        if let Value::Obj(f) = &mut doc {
+            f.push(("advisorModel".into(), self::s(model)));
         }
-        // The level `none` turns the advisor off too.
+        *s = json::pretty(&doc);
+        let body = "---\nname: fallback-advisor\ndescription: Gives advice.\nmodel: opus\n---\n\nYou give advice.\n";
+        t.push((
+            LEGACY_ADVISOR_AGENT.into(),
+            format!("{body}\n{}\n", marker_text(body)),
+        ));
+        t
+    }
+
+    fn advisor_model_of(c: &FileChange) -> Value {
+        json::parse(&c.text).unwrap().get("advisorModel").clone()
+    }
+
+    #[test]
+    fn upgrade_removes_the_advisor_model_and_the_agent_that_0_10_4_wrote() {
+        let h = lean();
+        let t = legacy_tree(&h, "fable");
+        let p = plan(&t, Some(&h), &h, Mode::Upgrade).unwrap();
+        let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
+        assert_eq!(advisor_model_of(c), Value::Null);
+        assert_eq!(c.note, "settings: advisorModel removed");
+        let a = p
+            .changes
+            .iter()
+            .find(|c| c.path == LEGACY_ADVISOR_AGENT)
+            .unwrap();
+        assert_eq!(a.action, Action::Remove);
+        assert!(
+            !p.kept.iter().any(|k| k.contains("advisor")),
+            "{:?}",
+            p.kept
+        );
+        // The 2nd run, on the result, changes nothing.
+        let mut t2 = t.clone();
+        for c in &p.changes {
+            match c.action {
+                Action::Remove => t2.retain(|f| f.0 != c.path),
+                _ => t2.iter_mut().find(|f| f.0 == c.path).unwrap().1 = c.text.clone(),
+            }
+        }
+        let p2 = plan(&t2, Some(&h), &h, Mode::Upgrade).unwrap();
+        assert!(p2.changes.is_empty() && p2.kept.is_empty(), "{p2:?}");
+    }
+
+    #[test]
+    fn upgrade_keeps_a_value_of_a_person_and_an_edited_agent() {
+        // The entry names `opus`, and the settings hold `fable`: not the value
+        // that 0.10.4 wrote.
+        let named =
+            parse("level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"opus\" }")
+                .unwrap();
+        let t = legacy_tree(&named, "fable");
+        let p = plan(&t, Some(&named), &named, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+        // The plan names the key that stays, one line.
+        let kept: Vec<_> = p
+            .kept
+            .iter()
+            .filter(|k| k.contains("advisorModel"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{:?}", p.kept);
+        assert!(kept[0].starts_with("kept advisorModel: its value is not the one"));
+        // The entry `none`: 0.10.4 wrote no key, so a key is not generated.
+        let none = parse("level = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"none\" }")
+            .unwrap();
+        let t = legacy_tree(&none, "fable");
+        let p = plan(&t, Some(&none), &none, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+        assert!(p.kept.iter().any(|k| k.starts_with("kept advisorModel:")));
+        // An edited agent file stays, and the plan says so.
+        let h = lean();
+        let mut t = legacy_tree(&h, "fable");
+        let f = &mut t
+            .iter_mut()
+            .find(|f| f.0 == LEGACY_ADVISOR_AGENT)
+            .unwrap()
+            .1;
+        *f = f.replace("You give advice.", "You give my advice.");
+        let p = plan(&t, Some(&h), &h, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == LEGACY_ADVISOR_AGENT));
+        assert!(
+            p.kept
+                .iter()
+                .any(|k| k.starts_with("kept .claude/agents/fallback-advisor.md: edited by hand")),
+            "{:?}",
+            p.kept
+        );
+        // A file of the project with no marker, or a link (git holds the
+        // path of its target as the text), is not touched, and the plan says so.
+        let mut t = legacy_tree(&h, "fable");
+        t.iter_mut()
+            .find(|f| f.0 == LEGACY_ADVISOR_AGENT)
+            .unwrap()
+            .1 = "mine\n".into();
+        let p = plan(&t, Some(&h), &h, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == LEGACY_ADVISOR_AGENT));
+        assert!(
+            p.kept.iter().any(|k| k.starts_with(
+                "kept .claude/agents/fallback-advisor.md: no marker (an own file or a symbolic link)"
+            )),
+            "{:?}",
+            p.kept
+        );
+    }
+
+    #[test]
+    fn the_entry_advisor_gives_the_value_that_upgrade_removes() {
+        // No entry: 0.10.4 wrote `fable`. The entry names a model: that model.
+        let model = |toml: &str| {
+            let h = parse(&format!("level = \"lean\"\n{toml}")).unwrap();
+            h.written_advisor_model().map(str::to_string)
+        };
+        assert_eq!(model(""), Some("fable".to_string()));
+        assert_eq!(
+            model("[harness.roles]\nadvisor = { claude-code = \"opus\" }"),
+            Some("opus".to_string())
+        );
+        assert_eq!(
+            model("[harness.roles]\nadvisor = { claude-code = \"none\" }"),
+            None
+        );
+        // A fresh `init` has no old configuration: it removes no key.
+        let t = legacy_tree(&lean(), "fable");
+        let p = plan(&t, None, &lean(), Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+    }
+
+    #[test]
+    fn reconfigure_removes_the_advisor_model_and_the_agent_of_the_old_configuration() {
+        let old = lean();
+        let t = legacy_tree(&old, "fable");
+        let p = plan(&t, Some(&old), &lean(), Mode::Reconfigure).unwrap();
+        let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
+        assert_eq!(advisor_model_of(c), Value::Null);
+        assert!(
+            p.changes
+                .iter()
+                .any(|c| c.path == LEGACY_ADVISOR_AGENT && c.action == Action::Remove),
+            "{p:?}"
+        );
+        // Another value is the value of a person, so it stays, and no `kept`
+        // line names it.
+        let other = legacy_tree(&old, "opus");
+        let p = plan(&other, Some(&old), &lean(), Mode::Reconfigure).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+        // The level `none` removes the key too.
         let p = plan(
             &t,
             Some(&old),
@@ -5245,21 +5250,30 @@ opus = "xhigh"
         .unwrap();
         let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
         assert!(!c.text.contains("advisorModel"), "{}", c.text);
+        // With no old configuration, as in `eval run`, the key stays.
+        let p = plan(&t, None, &lean(), Mode::Reconfigure).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == SETTINGS), "{p:?}");
+    }
+
+    #[test]
+    fn the_level_none_of_the_old_configuration_wrote_no_key_so_none_goes() {
+        let none = Harness::new(Level::None);
+        assert_eq!(none.written_advisor_model(), None);
+        // `--reconfigure` from the level `none` keeps the key of a person.
+        let t = legacy_tree(&lean(), "fable");
+        let p = plan(&t, Some(&none), &lean(), Mode::Reconfigure).unwrap();
+        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
+            assert!(c.text.contains("\"advisorModel\": \"fable\""), "{}", c.text);
+        }
+        assert!(p.kept.iter().any(|k| k.starts_with("kept advisorModel:")));
+        // The plan of `upgrade` at the level `none` touches neither file.
+        let p = plan(&t, Some(&none), &none, Mode::Upgrade).unwrap();
+        assert!(!p.changes.iter().any(|c| c.path == LEGACY_ADVISOR_AGENT));
         assert!(
-            !p.kept.iter().any(|k| k.contains("advisorModel")),
+            !p.kept.iter().any(|k| k.contains("advisor")),
             "{:?}",
             p.kept
         );
-        // `upgrade` removes nothing.
-        let p = plan(&t, Some(&old), &off, Mode::Upgrade).unwrap();
-        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
-            assert!(c.text.contains("advisorModel"), "{}", c.text);
-        }
-        // With no old configuration, as in `eval run`, the key stays.
-        let p = plan(&t, None, &off, Mode::Reconfigure).unwrap();
-        for c in p.changes.iter().filter(|c| c.path == SETTINGS) {
-            assert!(c.text.contains("advisorModel"), "{}", c.text);
-        }
     }
 
     #[test]
@@ -5313,7 +5327,7 @@ opus = "xhigh"
                 .iter()
                 .filter(|c| c.action == Action::Remove)
                 .count(),
-            6 + 1,
+            5 + 1,
             "the CLAUDE.md held only our line"
         );
         let c = p.changes.iter().find(|c| c.path == SETTINGS).unwrap();
@@ -5366,15 +5380,13 @@ opus = "xhigh"
         let mut h = lean();
         h.cfg_mut(Role::Verifier).model = Model::None;
         assert!(plan(&own, None, &h, Mode::Reconfigure).is_ok());
-        // The advisor with no fallback agent writes no file at that path.
+        // The advisor has no agent file since 0.11.0, so a file of the project at
+        // that path is no conflict.
         let adv = vec![(
             ".claude/agents/fallback-advisor.md".to_string(),
             "mine\n".to_string(),
         )];
-        assert!(plan(&adv, None, &lean(), Mode::Reconfigure).is_err());
-        let mut h = lean();
-        h.cfg_mut(Role::Advisor).agent = Model::None;
-        let p = plan(&adv, None, &h, Mode::Reconfigure).unwrap();
+        let p = plan(&adv, None, &lean(), Mode::Reconfigure).unwrap();
         assert!(
             !p.changes
                 .iter()
@@ -5437,17 +5449,15 @@ opus = "xhigh"
 
     #[test]
     fn the_plan_reports_the_request_bytes_and_the_warnings() {
-        let mut h = lean();
-        h.cfg_mut(Role::Advisor).model = Model::Id("sonnet".into());
+        let h = lean();
         let p = plan(&[], None, &h, Mode::Reconfigure).unwrap();
         assert!(p.request_bytes > claude_line(&h).unwrap().len());
         assert!(p.request_bytes < 2_500, "{}", p.request_bytes);
-        assert_eq!(p.warnings.len(), 1);
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
         let names: Vec<&str> = p.changes.iter().map(|c| c.path.as_str()).collect();
         assert_eq!(
             names,
             [
-                ".claude/agents/fallback-advisor.md",
                 ".claude/agents/verifier.md",
                 ".claude/agents/Explore.md",
                 ".claude/agents/model-team.md",
@@ -5455,9 +5465,8 @@ opus = "xhigh"
                 ".claude/settings.json"
             ]
         );
-        assert_eq!(p.changes[0].note, "agent fallback-advisor: opus, xhigh");
-        assert_eq!(p.changes[1].note, "agent verifier: opus, high");
-        assert_eq!(p.changes[4].note, "CLAUDE.md: model-team line");
+        assert_eq!(p.changes[0].note, "agent verifier: opus, high");
+        assert_eq!(p.changes[3].note, "CLAUDE.md: model-team line");
     }
 
     #[test]
@@ -5623,13 +5632,10 @@ opus = "xhigh"
         let d = check(
             &h,
             &edit(SETTINGS, &|t| {
-                t.replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"")
+                t.replace("\"model\": \"opus\"", "\"model\": \"sonnet\"")
             }),
         );
-        assert_eq!(
-            (codes(&d), d[0].target.as_str()),
-            (vec!["SD502"], "advisorModel")
-        );
+        assert_eq!((codes(&d), d[0].target.as_str()), (vec!["SD502"], "model"));
         let d = check(&h, &edit(SETTINGS, &|t| t.replace("--cap 10", "--cap 11")));
         assert_eq!(codes(&d), ["SD502"]);
         assert!(d[0].target.starts_with("hooks.PreToolUse"));
@@ -6107,7 +6113,6 @@ opus = "xhigh"
         let h = with_skills("skills = [\"review\", \"brainstorm\"]\nreview-md = true");
         let paths: Vec<String> = generated_files(&h).into_iter().map(|g| g.path).collect();
         let want = [
-            ".claude/agents/fallback-advisor.md",
             ".claude/agents/verifier.md",
             // The agent `acceptor` comes with the skill `review` (D71 item 4).
             ".claude/agents/acceptor.md",
@@ -6124,7 +6129,7 @@ opus = "xhigh"
         assert!(generated_files(&none).is_empty());
         // The keys off give the files of step 4 S2.
         let off = with_skills("");
-        assert_eq!(generated_files(&off).len(), 4);
+        assert_eq!(generated_files(&off).len(), 3);
     }
 
     #[test]

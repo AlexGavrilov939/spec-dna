@@ -173,7 +173,10 @@ fn config_diff_lines(out: &str) -> Vec<String> {
     for line in out.lines() {
         if line.starts_with("would write ") || line.starts_with("wrote ") {
             inside = line.ends_with(" spec-dna.toml");
-        } else if line.starts_with("proof:") {
+        } else if line.starts_with("would remove ")
+            || line.starts_with("removed ")
+            || line.starts_with("proof:")
+        {
             inside = false;
         } else if inside
             && (line.starts_with('-') || line.starts_with('+'))

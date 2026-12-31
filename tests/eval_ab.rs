@@ -2631,7 +2631,7 @@ fn the_arm_none_has_no_claude_folder_and_only_the_adapter_line() {
 }
 
 #[test]
-fn lean_no_advisor_has_no_advisor_model_and_no_fallback_agent_and_lean_has_both() {
+fn lean_no_advisor_and_lean_write_the_same_files_and_no_advisor() {
     let fx = Fx::new(&["brainstorm"], &["tdd"], 1);
     fx.add_plain(&TEAM[..1]);
     let (code, out, err) = fx.arms(
@@ -2640,33 +2640,38 @@ fn lean_no_advisor_has_no_advisor_model_and_no_fallback_agent_and_lean_has_both(
         &[],
     );
     assert_eq!(code, 0, "{out}{err}");
-    let (b, c) = (fx.call_of("lean-no-advisor"), fx.call_of("lean"));
-    assert!(fx.has_file(b, ".claude/settings.json"));
-    assert!(!fx.text(b, ".claude/settings.json").contains("advisorModel"));
-    assert!(!fx.has_file(b, ".claude/agents/fallback-advisor.md"));
-    assert!(
-        !fx.text(b, "CLAUDE.md").contains("advisor"),
-        "{}",
-        fx.text(b, "CLAUDE.md")
-    );
-    assert!(fx.text(c, ".claude/settings.json").contains("advisorModel"));
-    assert!(fx.has_file(c, ".claude/agents/fallback-advisor.md"));
-    assert!(fx.text(c, "CLAUDE.md").contains("advisor"));
-    // The arms differ only in the advisor: the other roles are the same.
-    for file in [".claude/agents/verifier.md", ".claude/agents/Explore.md"] {
-        assert!(fx.has_file(b, file) && fx.has_file(c, file), "{file}");
+    // The copy of each of the 2 arms is the copy of `lean`.
+    let lean: Vec<usize> = (0..fx.calls().len())
+        .filter(|n| fx.arm_of(*n) == "lean")
+        .collect();
+    assert_eq!(lean.len(), 2, "{:?}", fx.order());
+    let (b, c) = (lean[0], lean[1]);
+    for n in [b, c] {
+        assert!(fx.has_file(n, ".claude/settings.json"));
+        assert!(!fx.text(n, ".claude/settings.json").contains("advisorModel"));
+        assert!(!fx.has_file(n, ".claude/agents/fallback-advisor.md"));
+        assert!(
+            !fx.text(n, "CLAUDE.md").contains("advisor"),
+            "{}",
+            fx.text(n, "CLAUDE.md")
+        );
+        assert!(fx.has_file(n, ".claude/agents/verifier.md"));
+        assert!(fx.has_file(n, ".claude/agents/Explore.md"));
+        assert!(fx.has_file(n, ".claude/agents/model-team.md"));
+        assert!(
+            fx.calls()[n]
+                .iter()
+                .all(|l| !l.starts_with("FILE .claude/skills/"))
+        );
     }
-    assert!(fx.has_file(b, ".claude/agents/model-team.md"));
-    assert!(
-        fx.calls()[b]
-            .iter()
-            .all(|l| !l.starts_with("FILE .claude/skills/"))
-    );
-    assert!(
-        fx.calls()[c]
-            .iter()
-            .all(|l| !l.starts_with("FILE .claude/skills/"))
-    );
+    for file in [
+        ".claude/settings.json",
+        "CLAUDE.md",
+        ".claude/agents/model-team.md",
+        "spec-dna.toml",
+    ] {
+        assert_eq!(fx.text(b, file), fx.text(c, file), "{file}");
+    }
 }
 
 #[test]
@@ -2822,8 +2827,10 @@ fn the_order_of_the_arms_rotates_by_the_eval_and_the_wave() {
 fn three_arms_rotate_through_the_3_orders() {
     let fx = Fx::new(&["brainstorm"], &["tdd"], 1);
     fx.add_plain(&TEAM[..1]);
+    // The copies of `lean-no-advisor` and `lean` are the same since 0.11.0, so
+    // the test reads the rotation from 3 arms with different copies.
     let (code, out, err) = fx.arms(
-        "none,lean-no-advisor,lean",
+        "none,lean,full",
         &["--runs", "3", "--max-total-usd", "100"],
         &[],
     );
@@ -2832,15 +2839,9 @@ fn three_arms_rotate_through_the_3_orders() {
     assert_eq!(
         arms,
         [
-            "lean-no-advisor",
-            "lean",
-            "none", // wave 1: rotate by 1
-            "lean",
-            "none",
-            "lean-no-advisor", // wave 2: rotate by 2
-            "none",
-            "lean-no-advisor",
-            "lean", // wave 3: rotate by 0
+            "lean", "full", "none", // wave 1: rotate by 1
+            "full", "none", "lean", // wave 2: rotate by 2
+            "none", "lean", "full", // wave 3: rotate by 0
         ]
     );
 }
@@ -3712,7 +3713,8 @@ fn a_plain_run_with_harness_gets_the_arm_the_model_flags_and_the_name_in_its_res
     );
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("\"harness\":\"lean-no-advisor\""), "{out}");
-    assert_eq!(fx.arm_of(0), "lean-no-advisor");
+    // The copy is the copy of `lean` since 0.11.0 (ADR 0062).
+    assert_eq!(fx.arm_of(0), "lean");
     assert!(!fx.text(0, ".claude/settings.json").contains("advisorModel"));
     assert!(!fx.has_file(0, ".claude/host-only.md"));
     let args = fx.args(0);
@@ -3780,7 +3782,8 @@ fn ab_with_harness_gives_the_team_and_the_default_skills_to_each_arm() {
     for n in [with, without] {
         assert_eq!(fx.arm_of(n), "lean");
         assert!(
-            fx.has_file(n, ".claude/agents/fallback-advisor.md"),
+            fx.has_file(n, ".claude/agents/verifier.md")
+                && !fx.has_file(n, ".claude/agents/fallback-advisor.md"),
             "the team of the arm"
         );
         assert!(
@@ -4031,11 +4034,10 @@ fn the_arm_with_has_acceptor_md_and_the_arm_without_has_the_review_of_0_7_1() {
     }
     assert!(fx.has_file(with, ".claude/agents/acceptor.md"));
     assert!(!fx.has_file(without, ".claude/agents/acceptor.md"));
-    // The copy has the profile `standard`, so its `acceptor.md` has the line of
-    // `advisor = false` one time (D81). No arm starts the agent.
-    let line = "Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.";
+    // Since 0.11.0 the `acceptor.md` of the copy has no line on the advisor
+    // (ADR 0062). No arm starts the agent.
     let agent = fx.text(with, ".claude/agents/acceptor.md");
-    assert_eq!(agent.matches(line).count(), 1, "{agent}");
+    assert!(!agent.to_lowercase().contains("advisor"), "{agent}");
     assert!(fx.has_file(with, &review));
     assert!(
         fx.has_file(without, &review),

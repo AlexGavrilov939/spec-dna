@@ -8,8 +8,7 @@ mod common;
 use common::{Repo, md_lint, normalize_marker};
 use std::fs;
 
-const LEAN_FILES: [&str; 4] = [
-    ".claude/agents/fallback-advisor.md",
+const LEAN_FILES: [&str; 3] = [
     ".claude/agents/verifier.md",
     ".claude/agents/Explore.md",
     ".claude/agents/model-team.md",
@@ -62,10 +61,6 @@ Report: the documents that you changed, and the output of `spec-dna check`. Do n
 <!-- spec-dna harness v0.5.0 h:13263900c4a2a0bc -->
 ";
 
-/// The answer of question 13 of a test that reads the files of the advisor. A
-/// new project of `lite` or `standard` has no advisor (D97).
-const ADVISOR: &str = "harness-models = [\"advisor=fable\"]\n";
-
 /// Runs `init` with an answers file and the other arguments. The answers file
 /// is outside the repository.
 fn init_with(r: &Repo, answers: &str, extra: &[&str]) -> (i32, String, String) {
@@ -85,7 +80,7 @@ fn golden(name: &str) -> String {
 
 fn full_repo() -> Repo {
     let r = Repo::new();
-    let (code, out, err) = init_with(&r, &format!("harness = \"full\"\n{ADVISOR}"), &[]);
+    let (code, out, err) = init_with(&r, "harness = \"full\"\n", &[]);
     assert_eq!(code, 0, "{out}{err}");
     r
 }
@@ -100,7 +95,7 @@ fn project_with(harness: &str) -> Repo {
 #[test]
 fn lean_writes_the_verifier_and_no_checker() {
     let r = Repo::new();
-    let (code, out, err) = init_with(&r, ADVISOR, &[]);
+    let (code, out, err) = init_with(&r, "", &[]);
     assert_eq!(code, 0, "{out}{err}");
     for f in LEAN_FILES {
         assert!(r.dir.join(f).exists(), "{f}");
@@ -144,7 +139,6 @@ fn full_writes_the_implementer_and_the_code_simplifier() {
     };
     let keys = [
         "orchestrator",
-        "advisor",
         "verifier",
         "acceptor",
         "researcher",
@@ -163,10 +157,9 @@ fn full_writes_the_implementer_and_the_code_simplifier() {
 fn the_agent_files_match_the_golden_files() {
     let r = full_repo();
     for (path, name) in [
-        (".claude/agents/fallback-advisor.md", "fallback-advisor.md"),
         (".claude/agents/verifier.md", "verifier.md"),
-        // The default of `standard` is `advisor = false` (design 0.8.0, D81).
-        (".claude/agents/acceptor.md", "acceptor-no-advisor.md"),
+        // `standard` writes no hook `protect-approvals`.
+        (".claude/agents/acceptor.md", "acceptor-no-hook.md"),
         (".claude/agents/Explore.md", "Explore.md"),
         (".claude/agents/implementer.md", "implementer.md"),
         (".claude/agents/code-simplifier.md", "code-simplifier.md"),
@@ -238,10 +231,10 @@ fn the_team_page_prints_the_card_and_the_report_hooks() {
 /// project of 0.8.0, with its marker.
 const LINE_0_8_0: &str = "Model team: opus builds. The advisor (fable) gives advice and writes no code. `verifier` (opus) tests finished work. `Explore` (haiku) searches. Consult the advisor before you choose an approach, before you say that a task is done, and when the same error occurs twice. Each consult sends the whole context at the advisor price, so consult before the context grows large. If the advisor tool is missing, fails or declines, brief `fallback-advisor`. Run `verifier` before you say that a task is done. A trivial task needs only the one command that proves it. Send a search that needs more than one command, and a docs search, to `Explore`. Run a one-command search yourself. Give a subagent that writes code or reviews work the model `sonnet` or `opus`, not `haiku`. For a small task that fits in this session, use no subagent. If a file disagrees with the advice, tell the advisor in a second consult. <!-- spec-dna harness v0.8.0 h:4db0568726b9b2cd -->";
 
-/// A project of 0.8.0 with the advisor keeps the advisor, and `init` writes the
-/// line of this version. Until then, `check` reports the old line.
+/// A project of 0.8.0 with the entry `advisor` gets the line of this version, and
+/// the line names no advisor. Until then, `check` reports the old line.
 #[test]
-fn init_gives_a_project_of_0_8_0_with_the_advisor_the_new_line() {
+fn init_gives_a_project_of_0_8_0_with_the_advisor_entry_the_line_with_no_advisor() {
     let r = project_with(
         "[harness]\nlevel = \"lean\"\n[harness.roles]\nadvisor = { claude-code = \"fable\", agent = \"opus\", effort = \"xhigh\" }\n",
     );
@@ -261,21 +254,13 @@ fn init_gives_a_project_of_0_8_0_with_the_advisor_the_new_line() {
     let (code, out, err) = r.run(&["init"]);
     assert_eq!(code, 0, "{out}{err}");
     let claude = r.read("CLAUDE.md");
+    assert!(!claude.contains("advisor"), "{claude}");
     assert!(
-        claude.contains(
-            "Consult the advisor only in a change of class `higher-risk` (the `class` of its `intent.md`): before you choose an approach, before you say that a task is done, and when the same error occurs twice. In other work, do not consult it. This rule is text: no gate checks it. "
-        ),
-        "{claude}"
-    );
-    assert!(
-        !claude.contains("Consult the advisor before you choose an approach"),
+        claude.contains("Model team: opus builds. `verifier` (opus) tests finished work."),
         "{claude}"
     );
     let settings = r.read(".claude/settings.json");
-    assert!(
-        settings.contains("\"advisorModel\": \"fable\""),
-        "{settings}"
-    );
+    assert!(!settings.contains("advisorModel"), "{settings}");
     let (code, out, err) = r.run(&["check"]);
     assert_eq!(code, 0, "{out}{err}");
 }
@@ -361,8 +346,8 @@ fn each_agent_file_ends_with_the_rule_of_the_scratch_folder() {
         assert_eq!(t.matches("Scratch folder:").count(), 1, "{name}");
         seen += 1;
     }
-    // The 6 roles of the level `full`, with the acceptor of the skill `accept`.
-    assert_eq!(seen, 6);
+    // The 5 roles of the level `full`, with the acceptor of the skill `accept`.
+    assert_eq!(seen, 5);
 }
 
 #[test]
@@ -490,7 +475,7 @@ fn an_unknown_role_lists_the_new_names() {
     let (code, out, err) = r.run(&["check"]);
     assert_eq!(code, 3, "{out}{err}");
     assert!(
-        err.contains("unknown role; use orchestrator, advisor, verifier, acceptor, researcher, implementer, code-simplifier, helper"),
+        err.contains("unknown role; use orchestrator, verifier, acceptor, researcher, implementer, code-simplifier, helper"),
         "{err}"
     );
 }
@@ -633,13 +618,11 @@ fn lean_in_standard_writes_the_acceptor_with_the_skill_review() {
     assert!(!r.dir.join(".claude/skills/spec-dna-accept").exists());
     assert_eq!(
         normalize_marker(&r.read(ACCEPTOR)),
-        golden("acceptor-no-advisor.md")
+        golden("acceptor-no-hook.md")
     );
     let cfg = r.read("spec-dna.toml");
     assert!(
-        cfg.contains(
-            "\nacceptor = { claude-code = \"opus\", effort = \"high\", advisor = false }\n"
-        ),
+        cfg.contains("\nacceptor = { claude-code = \"opus\", effort = \"high\" }\n"),
         "{cfg}"
     );
     let page = r.read(".claude/agents/model-team.md");
@@ -657,7 +640,7 @@ fn the_acceptor_is_a_role_of_lean_and_full() {
     assert!(r.dir.join(ACCEPTOR).exists());
     assert_eq!(
         normalize_marker(&r.read(ACCEPTOR)),
-        golden("acceptor-no-advisor.md")
+        golden("acceptor-no-hook.md")
     );
 }
 
@@ -680,17 +663,11 @@ fn lean_in_lite_writes_neither_the_acceptor_nor_the_skill_nor_a_key() {
 /// English must not reach `lite`. `standard` and `strict` have the new text.
 #[test]
 fn lite_writes_the_agent_files_of_0_7_1_at_each_level() {
-    const LEAN: [&str; 3] = ["fallback-advisor", "verifier", "Explore"];
-    const FULL: [&str; 5] = [
-        "fallback-advisor",
-        "verifier",
-        "Explore",
-        "implementer",
-        "code-simplifier",
-    ];
+    const LEAN: [&str; 2] = ["verifier", "Explore"];
+    const FULL: [&str; 4] = ["verifier", "Explore", "implementer", "code-simplifier"];
     for (level, want) in [("none", &[][..]), ("lean", &LEAN[..]), ("full", &FULL[..])] {
         let r = Repo::new();
-        let answers = format!("profile = \"lite\"\nharness = \"{level}\"\n{ADVISOR}");
+        let answers = format!("profile = \"lite\"\nharness = \"{level}\"\n");
         let (code, out, err) = init_with(&r, &answers, &[]);
         assert_eq!(code, 0, "{level}: {out}{err}");
         for name in FULL {
@@ -719,7 +696,7 @@ fn lite_writes_the_agent_files_of_0_7_1_at_each_level() {
     // The other profiles keep the text of this release.
     for profile in ["standard", "strict"] {
         let r = Repo::new();
-        let answers = format!("profile = \"{profile}\"\nharness = \"full\"\n{ADVISOR}");
+        let answers = format!("profile = \"{profile}\"\nharness = \"full\"\n");
         let (code, out, err) = init_with(&r, &answers, &[]);
         assert_eq!(code, 0, "{profile}: {out}{err}");
         for name in FULL {
@@ -798,10 +775,7 @@ fn the_acceptor_runs_the_prompt_line_and_commits_the_record_with_its_path() {
     assert!(!t.contains("Your prompt is the output of"), "{t}");
 }
 
-// ---- The key `advisor` of the acceptor (design 0.8.0, D81) ----
-
-/// The line that `acceptor.md` has with `advisor = false` (D81 item 4).
-const NO_ADVISOR: &str = "Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.";
+// ---- The acceptor file has no line on the advisor (ADR 0062) ----
 
 /// The steps 8 to 10 of the acceptor file of a project with the hook
 /// `protect-approvals` (strict).
@@ -816,75 +790,37 @@ fn above_marker(t: &str) -> String {
     t.lines().take(n).collect::<Vec<_>>().join("\n")
 }
 
-/// A project that `init` wrote in `profile` at the level `lean`. Then the key
-/// `advisor` of the entry `acceptor` is set to `key`, and `None` removes it.
-fn acceptor_project(profile: &str, key: Option<bool>) -> Repo {
+/// A project that `init` wrote in `profile` at the level `lean`.
+fn acceptor_project(profile: &str) -> Repo {
     let r = Repo::new();
     let answers = format!("profile = \"{profile}\"\nharness = \"lean\"\n");
     let (code, out, err) = init_with(&r, &answers, &[]);
     assert_eq!(code, 0, "{profile}: {out}{err}");
-    let cfg = r.read("spec-dna.toml");
-    let entry = cfg
-        .lines()
-        .find(|l| l.starts_with("acceptor = "))
-        .unwrap_or_else(|| panic!("{profile}: no entry `acceptor`\n{cfg}"))
-        .to_string();
-    let new = match key {
-        None => "acceptor = { claude-code = \"opus\", effort = \"high\" }".to_string(),
-        Some(b) => {
-            format!("acceptor = {{ claude-code = \"opus\", effort = \"high\", advisor = {b} }}")
-        }
-    };
-    r.write("spec-dna.toml", &cfg.replace(&entry, &new));
     r
 }
 
 #[test]
-fn the_key_advisor_selects_the_text_of_the_acceptor() {
-    // No key: false in `standard` and true in `strict`. A key of the file wins.
+fn the_acceptor_file_of_each_profile_is_its_golden_file_and_has_no_line_on_the_advisor() {
     // `standard` writes no hook `protect-approvals`, and `strict` writes it, so
-    // the steps 8 to 10 follow the profile (D93, item 2). A case that is not
-    // one of the 2 golden files differs from one of them by those steps only.
-    for (profile, key, want) in [
-        ("standard", None, "acceptor-no-advisor.md"),
-        ("standard", Some(true), "acceptor.md"),
-        ("standard", Some(false), "acceptor-no-advisor.md"),
-        ("strict", None, "acceptor.md"),
-        ("strict", Some(true), "acceptor.md"),
-        ("strict", Some(false), "acceptor-no-advisor.md"),
+    // the steps 8 to 10 follow the profile (D93, item 2).
+    for (profile, want) in [
+        ("standard", "acceptor-no-hook.md"),
+        ("strict", "acceptor.md"),
     ] {
-        let r = acceptor_project(profile, key);
-        let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-        assert_eq!(code, 0, "{profile} {key:?}: {out}{err}");
+        let r = acceptor_project(profile);
         let actual = normalize_marker(&r.read(ACCEPTOR));
-        let exact = (profile == "standard") == (want == "acceptor-no-advisor.md");
-        if exact {
-            assert_eq!(actual, golden(want), "{profile} {key:?}");
-        } else {
-            // The same text with the steps of the other profile. The marker
-            // hash covers the text, so only the text above it compares.
-            let g = golden(want);
-            let other = if profile == "standard" {
-                g.replace(HOOK_STEPS, NO_HOOK_STEP)
-            } else {
-                g.replace(NO_HOOK_STEP, HOOK_STEPS)
-            };
-            assert_ne!(other, g, "{profile} {key:?}");
-            assert_eq!(
-                above_marker(&actual),
-                above_marker(&other),
-                "{profile} {key:?}"
-            );
-        }
-        // `init` writes the default of the profile, or keeps the key.
-        let cfg = r.read("spec-dna.toml");
-        let value = key.unwrap_or(profile == "strict");
+        assert_eq!(actual, golden(want), "{profile}");
         assert!(
-            cfg.contains(&format!("effort = \"high\", advisor = {value} }}\n")),
-            "{profile} {key:?}\n{cfg}"
+            !actual.to_lowercase().contains("advis"),
+            "{profile}\n{actual}"
+        );
+        let cfg = r.read("spec-dna.toml");
+        assert!(
+            cfg.contains("\nacceptor = { claude-code = \"opus\", effort = \"high\" }\n"),
+            "{profile}\n{cfg}"
         );
         let (code, out, err) = r.run(&["check"]);
-        assert_eq!(code, 0, "{profile} {key:?}: {out}{err}");
+        assert_eq!(code, 0, "{profile}: {out}{err}");
     }
 }
 
@@ -892,9 +828,7 @@ fn the_key_advisor_selects_the_text_of_the_acceptor() {
 fn the_acceptor_names_no_hook_that_the_project_lacks() {
     // `standard` writes no hook `protect-approvals`: its acceptor file has one
     // step for the commit and does not name the hook.
-    let r = acceptor_project("standard", None);
-    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
+    let r = acceptor_project("standard");
     let t = r.read(ACCEPTOR);
     assert!(!t.contains("protect-approvals"), "{t}");
     assert!(t.contains(NO_HOOK_STEP), "{t}");
@@ -903,42 +837,20 @@ fn the_acceptor_names_no_hook_that_the_project_lacks() {
         "{t}"
     );
     // `strict` writes the hook, and its file keeps the 3 steps.
-    let r = acceptor_project("strict", None);
-    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
+    let r = acceptor_project("strict");
     let t = r.read(ACCEPTOR);
     assert!(t.contains(HOOK_STEPS), "{t}");
     assert!(!t.contains(NO_HOOK_STEP), "{t}");
 }
 
 #[test]
-fn a_project_with_no_advisor_key_resolves_to_the_default_of_its_profile() {
-    // The files of `init` agree with a configuration that has no key, so
-    // `check` finds no difference (SD502) in each profile.
-    for profile in ["standard", "strict"] {
-        let r = acceptor_project(profile, None);
-        let (code, out, err) = r.run(&["check"]);
-        assert_eq!(code, 0, "{profile}: {out}{err}");
-        // The file has the line in `standard` only.
-        let has = r.read(ACCEPTOR).contains(NO_ADVISOR);
-        assert_eq!(has, profile == "standard", "{profile}");
-    }
-}
-
-#[test]
-fn both_golden_files_of_the_acceptor_differ_by_the_line_and_the_steps_of_the_hook_only() {
+fn both_golden_files_of_the_acceptor_differ_by_the_steps_of_the_hook_only() {
     let strict = golden("acceptor.md");
-    let standard = golden("acceptor-no-advisor.md");
-    // The frozen file keeps its hash.
-    assert!(strict.ends_with(" h:03b9e61d64dafb51 -->\n"), "{strict}");
-    assert!(!strict.contains("Advisor:"), "{strict}");
-    assert_eq!(standard.matches(NO_ADVISOR).count(), 1, "{standard}");
+    let standard = golden("acceptor-no-hook.md");
     assert!(strict.contains(HOOK_STEPS) && !strict.contains(NO_HOOK_STEP));
     assert!(standard.contains(NO_HOOK_STEP) && !standard.contains("protect-approvals"));
     assert_eq!(
-        above_marker(&standard)
-            .replace(&format!("{NO_ADVISOR}\n\n"), "")
-            .replace(NO_HOOK_STEP, HOOK_STEPS),
+        above_marker(&standard).replace(NO_HOOK_STEP, HOOK_STEPS),
         above_marker(&strict)
     );
     assert_eq!(md_lint(&standard), []);
@@ -969,44 +881,40 @@ fn a_bad_key_advisor_gives_exit_code_3() {
 }
 
 #[test]
-fn a_change_of_the_key_with_no_init_gives_sd502_and_reconfigure_clears_it() {
-    let r = acceptor_project("standard", Some(false));
-    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let (code, out, err) = r.run(&["check"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let cfg = r.read("spec-dna.toml");
-    r.write(
-        "spec-dna.toml",
-        &cfg.replace("advisor = false", "advisor = true"),
-    );
-    let (code, out, err) = r.run(&["check"]);
-    assert_eq!(code, 1, "{out}{err}");
-    assert!(
-        out.lines()
-            .any(|l| l.contains("SD502") && l.contains(ACCEPTOR)),
-        "{out}"
-    );
-    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
-    // `standard` has no hook, so the file is `acceptor.md` with the one step.
-    assert_eq!(
-        above_marker(&normalize_marker(&r.read(ACCEPTOR))),
-        above_marker(&golden("acceptor.md").replace(HOOK_STEPS, NO_HOOK_STEP))
-    );
-    let (code, out, err) = r.run(&["check"]);
-    assert_eq!(code, 0, "{out}{err}");
+fn the_key_advisor_of_the_acceptor_parses_and_changes_no_file() {
+    // The key of 0.10.4 has no effect: the file is the same with `true`, with
+    // `false` and with no key, so `check` gives no SD501 and no SD502.
+    for key in ["true", "false"] {
+        let r = acceptor_project("standard");
+        let cfg = r.read("spec-dna.toml");
+        let new = cfg.replace(
+            "acceptor = { claude-code = \"opus\", effort = \"high\" }",
+            &format!("acceptor = {{ claude-code = \"opus\", effort = \"high\", advisor = {key} }}"),
+        );
+        assert_ne!(new, cfg);
+        r.write("spec-dna.toml", &new);
+        let (code, out, err) = r.run(&["check"]);
+        assert_eq!(code, 0, "{key}: {out}{err}");
+        // `init --reconfigure` writes the entry again, with no key `advisor`.
+        let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
+        assert_eq!(code, 0, "{key}: {out}{err}");
+        let cfg = r.read("spec-dna.toml");
+        assert!(!cfg.contains("advisor"), "{key}\n{cfg}");
+        assert_eq!(
+            normalize_marker(&r.read(ACCEPTOR)),
+            golden("acceptor-no-hook.md"),
+            "{key}"
+        );
+    }
 }
 
 #[test]
-fn a_hand_edit_of_the_line_gives_sd501() {
-    let r = acceptor_project("standard", Some(false));
-    let (code, out, err) = r.run(&["init", "--reconfigure", "--non-interactive"]);
-    assert_eq!(code, 0, "{out}{err}");
+fn a_hand_edit_of_the_acceptor_file_gives_sd501() {
+    let r = acceptor_project("standard");
     let text = r.read(ACCEPTOR);
     r.write(
         ACCEPTOR,
-        &text.replace("Advisor: do not consult", "Advisor: please do not consult"),
+        &text.replace("Scratch folder:", "Scratch folder (mine):"),
     );
     let (code, out, err) = r.run(&["check"]);
     assert_eq!(code, 1, "{out}{err}");
@@ -1018,9 +926,7 @@ fn a_hand_edit_of_the_line_gives_sd501() {
 }
 
 #[test]
-fn the_role_that_is_off_gets_no_key_advisor_and_gets_it_back_with_the_role() {
-    // D81 items 2 and 6: `claude-code = "none"` is a case where the role does
-    // not exist, so `init` writes no key. The entry stays, as it has a model.
+fn the_role_that_is_off_gets_no_file_and_gets_it_back_with_the_role() {
     let r = Repo::new();
     let (code, out, err) = init_with(
         &r,
@@ -1034,7 +940,7 @@ fn the_role_that_is_off_gets_no_key_advisor_and_gets_it_back_with_the_role() {
         "{cfg}"
     );
     assert!(!r.dir.join(ACCEPTOR).exists(), "{out}");
-    // The role returns: `init` writes the default of the profile.
+    // The role returns.
     let (code, out, err) = init_with(
         &r,
         "harness = \"lean\"\nharness-models = [\"acceptor=opus\"]\n",
@@ -1043,17 +949,15 @@ fn the_role_that_is_off_gets_no_key_advisor_and_gets_it_back_with_the_role() {
     assert_eq!(code, 0, "{out}{err}");
     let cfg = r.read("spec-dna.toml");
     assert!(
-        cfg.contains(
-            "\nacceptor = { claude-code = \"opus\", effort = \"high\", advisor = false }\n"
-        ),
+        cfg.contains("\nacceptor = { claude-code = \"opus\", effort = \"high\" }\n"),
         "{cfg}"
     );
-    assert!(r.read(ACCEPTOR).contains(NO_ADVISOR));
+    assert!(r.dir.join(ACCEPTOR).exists());
 }
 
 #[test]
-fn question_13_keeps_the_key_advisor() {
-    let r = acceptor_project("standard", Some(true));
+fn question_13_changes_the_model_of_the_acceptor_and_writes_no_key_advisor() {
+    let r = acceptor_project("standard");
     let (code, out, err) = init_with(
         &r,
         "harness = \"lean\"\nharness-models = [\"acceptor=sonnet:low\"]\n",
@@ -1062,10 +966,9 @@ fn question_13_keeps_the_key_advisor() {
     assert_eq!(code, 0, "{out}{err}");
     let cfg = r.read("spec-dna.toml");
     assert!(
-        cfg.contains("acceptor = { claude-code = \"sonnet\", effort = \"low\", advisor = true }\n"),
+        cfg.contains("acceptor = { claude-code = \"sonnet\", effort = \"low\" }\n"),
         "{cfg}"
     );
-    assert!(!r.read(ACCEPTOR).contains(NO_ADVISOR));
     let (code, out, err) = r.run(&["check"]);
     assert_eq!(code, 0, "{out}{err}");
 }
