@@ -382,9 +382,6 @@ pub struct Plan {
     /// For `--reconfigure`: the lines of keys that no question asks for, such
     /// as `install-source` or `[context]`. They stay as they are.
     pub kept: Vec<String>,
-    /// For `--reconfigure`: the text of the table `[system]` and the comments
-    /// above it, as written (ADR 0063).
-    pub system: Option<String>,
     /// For `--reconfigure`: the other rules of `[rules]`.
     pub rules: Rules,
     /// For `--reconfigure`: the `[budgets.<type>]` tables. A new budget level
@@ -1221,7 +1218,6 @@ fn defaults(facts: &Facts, root: Option<&str>) -> Plan {
         },
         exclude: facts.exclude.iter().map(|e| e.0.clone()).collect(),
         kept: Vec::new(),
-system: None,
         rules: Vec::new(),
         kept_budgets: Vec::new(),
         kept_area: Vec::new(),
@@ -1233,33 +1229,6 @@ system: None,
         evals_table: default_evals(config::DEFAULT_EVALS_DIR),
         evals_current: false,
     }
-}
-
-/// The text of the table `[system]`, from the comment lines above its header to
-/// its last line, as written. `None` if the file has no such table.
-fn raw_system(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let is_header = |l: &str| l.trim_start().starts_with('[');
-    let at = lines.iter().position(|l| {
-        l.trim()
-            .strip_prefix("[system]")
-            .is_some_and(|r| r.trim().is_empty() || r.trim_start().starts_with('#'))
-    })?;
-    let is_comment = |l: &&str| l.trim_start().starts_with('#');
-    let mut start = at;
-    while start > 0 && is_comment(&lines[start - 1]) {
-        start -= 1;
-    }
-    let next = lines[at + 1..].iter().position(|l| is_header(l));
-    let mut end = next.map_or(lines.len(), |n| at + 1 + n);
-    // The comments above the next header belong to that table.
-    while next.is_some() && end > at + 1 && is_comment(&lines[end - 1]) {
-        end -= 1;
-    }
-    while end > at + 1 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    Some(lines[start..end].join("\n"))
 }
 
 /// The table `[evals]` with the default values and the folder `dir`.
@@ -1460,7 +1429,6 @@ fn current(cfg: &Config, text: &str, facts: &Facts) -> Plan {
             }
         }
     }
-    p.system = raw_system(text);
     if let Some(toml::Value::Table(t)) = table.get("budgets") {
         for (ty, v) in t {
             if let toml::Value::Table(b) = v {
@@ -1821,9 +1789,6 @@ pub fn render(plan: &Plan) -> String {
     }
     for k in kept_tables {
         out.push_str(&format!("{k}\n"));
-    }
-    if let Some(s) = &plan.system {
-        out.push_str(&format!("\n{s}\n"));
     }
     out.push_str(&plan.change_section());
     out.push('\n');
