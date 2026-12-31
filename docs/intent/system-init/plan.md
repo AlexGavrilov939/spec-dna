@@ -26,8 +26,8 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the rules, and the golden files. Files: `tests/system_init.rs`, `tests/golden/system/model.c4`, `tests/golden/system/mcp.json`. Verify: `cargo test --test system_init` fails before t3.
-- [ ] t2: Update the tests that count notes and read the usage text. Files: `tests/upgrade_0100.rs`, `tests/upgrade_config.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test upgrade_config` fails before t5.
+- [x] t1: Write the tests of the rules, and the golden files. Files: `tests/system_init.rs`, `tests/golden/system/model.c4`, `tests/golden/system/mcp.json`. Verify: `cargo test --test system_init` fails before t3.
+- [x] t2: Update the tests that count notes and read the usage text. Files: `tests/upgrade_0100.rs`, `tests/upgrade_config.rs`, `tests/adopt_cli.rs`. Verify: `cargo test --test upgrade_config` fails before t5.
 - [ ] t3: Write the candidates, the source, the files and the prompt. Files: `src/system_init.rs`. Verify: `cargo test --bin spec-dna system_init` passes.
 - [ ] t4: Use them in `init`. Files: `src/init.rs`. Verify: the tests of rules 1 to 8 pass.
 - [ ] t5: Add `adopt --system` and the note of `upgrade`. Files: `src/main.rs`, `src/upgrade.rs`. Verify: `cargo test --test system_init --test upgrade_config --test upgrade_0100` passes.

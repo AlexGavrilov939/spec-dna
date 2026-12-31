@@ -1,0 +1,26 @@
+specification {
+  element system
+  element container
+  element component
+}
+
+model {
+  {NAME} = system '{NAME}' {
+    api = container 'api' {
+      metadata {
+        paths 'api/**'
+      }
+    }
+    worker = container 'worker' {
+      metadata {
+        paths 'worker/**'
+      }
+    }
+  }
+}
+
+views {
+  view index {
+    include *
+  }
+}

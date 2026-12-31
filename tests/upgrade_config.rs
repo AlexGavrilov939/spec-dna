@@ -197,12 +197,14 @@ fn a_second_upgrade_after_the_commit_adds_no_skill() {
     let (code, out, err) = repo.run(&["upgrade"]);
     assert_eq!(code, 0, "{out}{err}");
     // The fixture has `AGENTS.md` and `CLAUDE.md`, so the note of the class floor
-    // (ADR 0040, rule 23) is the only line after the first.
+    // (ADR 0040, rule 23) and the note of the system model (ADR 0063) are the
+    // only lines after the first.
     let (head, rest) = out.split_once('\n').unwrap();
     assert_eq!(head, "spec-dna upgrade: nothing to change");
     assert!(
         rest.starts_with("note: 2 files of test gates and rules match no glob of ")
-            && rest.matches('\n').count() == 1,
+            && rest.matches('\n').count() == 2
+            && rest.ends_with("note: system model: not set (spec-dna adopt --system adds it)\n"),
         "{out}"
     );
     assert_eq!(skills_of(&repo), first);

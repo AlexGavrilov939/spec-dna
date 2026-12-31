@@ -34,6 +34,8 @@ struct Case {
 const TYPOS: &str = "note: the pre-commit hook `typos`";
 const GATES: &str = "note: 1 file of test gates and rules matches no glob";
 const COPIES: &str = "note: set [harness] agents-skills = true";
+/// The last note of a project with a change policy and no table `[system]` (ADR 0063).
+const SYSTEM: &str = "note: system model: not set";
 
 const CASES: [Case; 3] = [
     Case {
@@ -77,7 +79,7 @@ const CASES: [Case; 3] = [
             "spec-dna.toml",
         ],
         removed: &[],
-        notes: &[TYPOS, GATES, COPIES],
+        notes: &[TYPOS, GATES, COPIES, SYSTEM],
     },
     Case {
         fixture: "v093-strict",
@@ -112,7 +114,7 @@ const CASES: [Case; 3] = [
             "spec-dna.toml",
         ],
         removed: &[".claude/agents/fallback-advisor.md"],
-        notes: &[TYPOS, GATES],
+        notes: &[TYPOS, GATES, SYSTEM],
     },
 ];
 
