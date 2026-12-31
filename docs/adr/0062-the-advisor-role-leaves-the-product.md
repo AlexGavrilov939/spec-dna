@@ -16,7 +16,7 @@ Decision: the advisor role leaves the product in 0.11.0. The owner chose this op
 
 ### What `init` does
 
-`init` asks no advisor question, and the word `advisor=<model>` of question 13 is an error. `advisor=none` of an old answer file has no effect. `init` writes no entry `advisor` and no key `advisor` in the entry `acceptor`, no `advisorModel`, no `fallback-advisor.md`, and no advisor text in `CLAUDE.md`, `model-team.md`, `acceptor.md` or `REVIEW.md`. A first `init`, with no old configuration, does not read `advisorModel` of `.claude/settings.json`. `init` with an existing configuration reads it: it removes the key when its value is the one that 0.10.4 wrote, and else it prints that it kept the key.
+`init` asks no advisor question, and the word `advisor=<model>` of question 13 is an error. `advisor=none` of an old answer file has no effect. `init` writes no entry `advisor` and no key `advisor` in the entry `acceptor`, no `advisorModel`, no `fallback-advisor.md`, and no advisor text in `CLAUDE.md`, `model-team.md`, `acceptor.md` or `REVIEW.md`. A first `init`, with no old configuration, does not read `advisorModel` of `.claude/settings.json`. `init` with an existing configuration that has a harness above the level `none` reads it: it removes the key when its value is the one that 0.10.4 wrote, and else it prints a `kept` line. Plain `init` at the level `none` keeps the key and prints nothing. `init --reconfigure` to a harness keeps the key too when the file has no `[harness]` table, and it prints nothing; when the file has a `[harness]` table at the level `none`, it keeps the key and prints a `kept` line.
 
 ### What the configuration does
 
@@ -47,7 +47,7 @@ This ADR replaces the advisor text of these ADRs. They keep their text as histor
 - Good: the prefix of a `strict` project is shorter, because it has no advisor sentences.
 - Bad: a project that kept `advisorModel` for its own use loses the key when the value is the generated one. The owner can set it in the user settings.
 - Bad: the arms `lean` and `lean-no-advisor` of `eval run --harness` now write the same files.
-- Limit: the removal of `advisorModel` reads the value, not the history. A person who set the same value by hand in a project with no entry `advisor` loses the key too.
+- Limit: the removal of `advisorModel` reads the value, not the history. If a person sets `advisorModel` to `fable` and `spec-dna.toml` has no entry `advisor`, the next `upgrade` or `init` removes the key, at a level other than `none`. This also hits a project that was set up only with 0.11.0, where spec-dna never wrote the key. `upgrade` prints only `wrote .claude/settings.json` for it.
 
 ## Amendments
 

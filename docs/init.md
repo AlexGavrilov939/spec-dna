@@ -594,7 +594,7 @@ In `standard` and `strict`, an answer with the value writes `true`. An answer wi
 
 A smaller level removes the generated files that it no longer produces, if you did not edit them. These files include the skills and `REVIEW.md`. It removes the model-team line and the hook handlers too.
 
-`init` keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually. The one exception is `advisorModel`: `init` removes it when its value is the one that 0.10.4 wrote for the old configuration. Another value stays, with one `kept` line, and so does each value when the old level is `none` ([harness.md](harness.md#generated-files)).
+`init` keeps each key of `.claude/settings.json` that the new configuration no longer sets, and it prints one `kept` line for each key. Remove these keys manually. The one exception is `advisorModel`: `init` removes it when its value is the one that 0.10.4 wrote for the old configuration. Another value stays, with one `kept` line. At the level `none`, the key stays with any value: `init --reconfigure` from a `[harness]` table at the level `none` prints the `kept` line, but plain `init` at the level `none`, and `init --reconfigure` on a file with no `[harness]` table, print nothing ([harness.md](harness.md#generated-files)).
 
 `init` does not edit the key `types`. If the answer to question 4 is not `none`, and the `types` list lacks `intent`, `spec` or `plan`, `init` prints `warning: the policy <p> needs the types intent, spec and plan; add <list> to types in spec-dna.toml`. A file with no `types` key allows each type, so it gets no warning. With `--json`, the warning is in the top-level field `warnings`.
 
