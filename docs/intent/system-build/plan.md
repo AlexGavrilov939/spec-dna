@@ -8,6 +8,7 @@ status: draft
 - `src/system.rs` The build, the stamp, `read_stamp` and the hash of the sources (a new file).
 - `src/config.rs` The table `[system]`.
 - `src/main.rs` The command, its help text and its dispatch.
+- `src/init.rs` `init --reconfigure` keeps the table `[system]`.
 - `schema/spec-dna.schema.json` The table `[system]`.
 - `docs/config.md` The table `[system]`.
 - `docs/commands.md` The section of `system build`.
