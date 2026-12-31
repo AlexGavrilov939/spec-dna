@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: draft
 class: higher-risk
 ---
 # The advisor role leaves the product
