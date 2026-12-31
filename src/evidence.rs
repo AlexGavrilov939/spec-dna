@@ -191,11 +191,47 @@ pub struct Places {
     /// also beside a name that has such a twin. The cases of a summary count. A
     /// wildcard tag has no twin.
     pub clash: bool,
-    /// The different names of the bound cases that passed in at least one
-    /// report, sorted. A rerun, a second report of the same case, or the order
-    /// of the reports does not change it. The proof entry of an acceptance
-    /// record counts them (SD944).
-    pub passed: Vec<String>,
+    /// The bound cases that passed in at least one report, as indices into the
+    /// cases of the reports, not as names: the cases of a summary are one shared
+    /// list, so the state of a tag stays small. The proof entry of an acceptance
+    /// record counts their different names (SD944).
+    pub passed: Passed,
+}
+
+/// The bound cases of a tag that passed: the cases of its own set, and the list
+/// of each summary that it reads. Two tags that read one summary share its list.
+#[derive(Clone, Debug, Default)]
+pub struct Passed {
+    own: Vec<u32>,
+    shared: Vec<std::sync::Arc<[u32]>>,
+}
+
+impl Passed {
+    /// Adds the indices of the cases to `out`. A shared list that `seen` holds
+    /// is not added again.
+    pub fn add_to(&self, out: &mut Vec<u32>, seen: &mut HashSet<*const u32>) {
+        out.extend_from_slice(&self.own);
+        for list in &self.shared {
+            if seen.insert(list.as_ptr()) {
+                out.extend_from_slice(list);
+            }
+        }
+    }
+}
+
+/// The different names of the cases at `at`, sorted by bytes. `cases` are the
+/// cases that the tags were bound to.
+pub fn names_at(cases: &[Case], mut at: Vec<u32>) -> Vec<String> {
+    at.sort_unstable();
+    at.dedup();
+    let mut names: Vec<String> = at
+        .iter()
+        .filter_map(|&i| cases.get(i as usize))
+        .map(|c| c.name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 impl PartialEq for Places {
@@ -4980,6 +5016,25 @@ struct Summary<'a> {
     /// built once for all the tags of the signature, and only when one of them
     /// fails: the tags must not read each case of the summary again.
     twins: OnceCell<SummaryTwins<'a>>,
+    /// The judged cases that passed, built once for all the tags (SD944).
+    passed: OnceCell<std::sync::Arc<[u32]>>,
+}
+
+impl Summary<'_> {
+    /// The indices of the judged cases that passed. Each tag shares the list.
+    fn passed(&self, cases: &[Case]) -> std::sync::Arc<[u32]> {
+        self.passed
+            .get_or_init(|| {
+                let list: Vec<u32> = self
+                    .covered
+                    .iter()
+                    .copied()
+                    .filter(|&i| cases[i as usize].outcome == Outcome::Pass)
+                    .collect();
+                list.into()
+            })
+            .clone()
+    }
 }
 
 /// The failed cases of a summary, and the cases that did not fail, by name and
@@ -7826,6 +7881,7 @@ impl<'a> Binder<'a> {
             worst,
             rest,
             twins: OnceCell::new(),
+            passed: OnceCell::new(),
         });
         self.summaries.borrow_mut().insert(signature, out.clone());
         out
@@ -8155,20 +8211,18 @@ impl<'a> Binder<'a> {
             worst.add(summary.worst);
         }
         bind.cases = worst.cases;
-        let mut passed: Vec<String> = set
-            .iter()
-            .map(|(_, j)| j.case)
-            .chain(
-                summaries
-                    .iter()
-                    .flat_map(|(s, _)| s.covered.iter().map(|&i| &self.cases[i as usize])),
-            )
-            .filter(|c| c.outcome == Outcome::Pass)
-            .map(|c| c.name.clone())
-            .collect();
-        passed.sort();
-        passed.dedup();
-        bind.places.passed = passed;
+        bind.places.passed = Passed {
+            own: set
+                .iter()
+                .map(|(_, j)| j.case)
+                .filter(|c| c.outcome == Outcome::Pass)
+                .map(|c| self.index_of(c))
+                .collect(),
+            shared: summaries
+                .iter()
+                .map(|(s, _)| s.passed(self.cases))
+                .collect(),
+        };
         let owned = |fit: Fit| set.iter().any(|(_, j)| j.own == Some(fit));
         bind.fit = Some(if owned(Fit::File) {
             Fit::File
@@ -8358,6 +8412,14 @@ impl<'a> Binder<'a> {
             Proof::Unbound => None,
         };
         (proof, bind)
+    }
+
+    /// The place of a case of `self.cases` in the list.
+    fn index_of(&self, case: &Case) -> u32 {
+        let at = (case as *const Case as usize).wrapping_sub(self.cases.as_ptr() as usize)
+            / std::mem::size_of::<Case>();
+        debug_assert!(at < self.cases.len(), "the case is no case of the reports");
+        at as u32
     }
 
     /// The names of the cases that have `value` as a key: the cases that a
@@ -16056,6 +16118,40 @@ mod index_cost {
         assert_eq!(tests_of, 1, "tests_of for one file and 2 tags");
         assert!(ancestors <= 1, "ancestors ran {ancestors} times");
         assert!(judged <= 20_000, "judged {judged}");
+    }
+
+    /// The passed cases of a summary are one list for all the tags (SD944): the
+    /// state of a tag must not grow with the cases, or the cost of the bind
+    /// grows with the tags times the cases (the load L10 of `bench/tool/bind.py`).
+    #[test]
+    fn the_passed_cases_of_a_summary_are_one_list_for_all_the_tags() {
+        let tags = 40;
+        let pass = |name: String| Case {
+            name,
+            classname: None,
+            file: None,
+            outcome: Outcome::Pass,
+            report: "r.txt".to_string(),
+        };
+        let mut cases: Vec<Case> = (0..3_000).map(|i| pass(format!("W{i} renders"))).collect();
+        cases.extend((0..tags).map(|j| pass(format!("T{j} renders"))));
+        let files: Vec<String> = (0..tags).map(|j| format!("tests/t{j}.test.ts")).collect();
+        let binder = Binder::new(&cases, &files);
+        let (mut at, mut seen, mut own) = (Vec::new(), HashSet::new(), 0);
+        for (j, file) in files.iter().enumerate() {
+            let text = format!(
+                "describe('T{j}', () => {{\n  // covers: a#b\n  it('renders', () => {{\n  }});\n}});\n"
+            );
+            let lines: Vec<&str> = text.lines().collect();
+            let (proof, bind) = binder.bind(file, &lines, 1, None);
+            assert!(matches!(proof, Proof::Passed(..)), "{proof:?}");
+            own += bind.places.passed.own.len();
+            bind.places.passed.add_to(&mut at, &mut seen);
+        }
+        assert!(own <= 2 * tags, "the tags keep {own} cases of their own");
+        assert!(at.len() <= 3_000 + 2 * tags, "{} indices", at.len());
+        let names = names_at(&cases, at);
+        assert_eq!(names.len(), 3_000 + tags);
     }
 
     #[test]

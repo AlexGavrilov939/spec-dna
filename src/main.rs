@@ -2367,7 +2367,8 @@ fn check(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         && !cfg.is_off(diag::Code::ProofDrifted)
         && let Some(diff) = &diff
     {
-        let found = accept::proof_drift_diags(repo, &cfg, head, life, diff)?;
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let found = accept::proof_drift_diags(repo, &cfg, head, life, diff, cases)?;
         let found = check::apply_severity(&cfg, found);
         outcome.new.extend(std::iter::repeat_n(true, found.len()));
         outcome.head.extend(found);
@@ -5700,7 +5701,16 @@ fn finish(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         && let changes = change::collect(&head)
         && let Some(ch) = changes.iter().find(|c| c.dir == folder)
     {
-        let now = accept::proof_entries(&cfg, ch, &head, base.as_ref(), diff.as_ref(), &changes);
+        let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+        let now = accept::proof_entries(
+            &cfg,
+            ch,
+            &head,
+            base.as_ref(),
+            diff.as_ref(),
+            &changes,
+            cases,
+        );
         let at = format!("{folder}/{}", record::FILE_NAME);
         for (_, m) in accept::proof_drift(&rec, &now, &at) {
             eprintln!("note: {m}");

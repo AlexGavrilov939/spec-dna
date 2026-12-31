@@ -1531,11 +1531,15 @@ fn proof_states(
     changes: &[Change],
 ) -> Result<Vec<ProofEntry>, Fatal> {
     head.covers = evidence::load(repo, cfg, None, true)?;
-    if reports_on(cfg) {
+    let reads = if reports_on(cfg) {
         let reads = report::read(repo, cfg)?;
         evidence::bind_covers(&repo.root, &mut head.covers, &reads);
-    }
-    Ok(proof_entries(cfg, ch, head, base, diff, changes))
+        Some(reads)
+    } else {
+        None
+    };
+    let cases = reads.as_ref().map_or(&[][..], |r| &r.cases[..]);
+    Ok(proof_entries(cfg, ch, head, base, diff, changes, cases))
 }
 
 /// True if the commands read the test reports for the proof: `[evidence] reports`
@@ -1602,6 +1606,7 @@ pub fn proof_drift_diags(
     head: &Corpus,
     base: Option<&Corpus>,
     diff: &Diff,
+    cases: &[report::Case],
 ) -> Result<Vec<crate::diag::Diag>, Fatal> {
     let dirs = lifecycle::intent_dirs(cfg);
     let changes = change::collect(head);
@@ -1634,7 +1639,7 @@ pub fn proof_drift_diags(
         {
             continue;
         }
-        let now = proof_entries(cfg, ch, head, base, Some(diff), &changes);
+        let now = proof_entries(cfg, ch, head, base, Some(diff), &changes, cases);
         for (requirement, message) in proof_drift(&rec, &now, path) {
             out.push(crate::diag::Diag {
                 path: path.clone(),
@@ -1667,6 +1672,7 @@ pub fn proof_entries(
     base: Option<&Corpus>,
     diff: Option<&Diff>,
     changes: &[Change],
+    cases: &[report::Case],
 ) -> Vec<ProofEntry> {
     let runs = cfg.evidence_reliable_runs as usize;
     let (ev, _) = Evidence::build(head);
@@ -1704,50 +1710,49 @@ pub fn proof_entries(
             Res::Found(di, None, _) => head.docs[di as usize].req(&key).map(|ri| (di, ri)),
             _ => None,
         };
-        let (name, state, mut cases) = match found {
+        let (name, state, names) = match found {
             Some((di, ri)) => {
                 let doc = &head.docs[di as usize];
                 // Each bound case that passed in a report, of each full tag.
-                let cases: Vec<String> = ev
-                    .binds
-                    .get(&(di, ri))
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|b| b.places.passed.iter().cloned())
-                    .collect();
+                let mut at = Vec::new();
+                let mut seen = HashSet::new();
+                for b in ev.binds.get(&(di, ri)).into_iter().flatten() {
+                    b.places.passed.add_to(&mut at, &mut seen);
+                }
+                let names = evidence::names_at(cases, at);
                 (
                     format!("{}#{key}", doc.id),
                     ev.state(di, doc, ri, runs),
-                    cases,
+                    names,
                 )
             }
             None => {
                 let want = change::same_target(head, &target);
                 let mut tagged = false;
                 let mut proofs: Vec<Proof> = Vec::new();
-                let mut cases: Vec<String> = Vec::new();
+                let mut at = Vec::new();
+                let mut seen = HashSet::new();
                 for cv in &head.covers {
                     if !cv.partial && change::same_target(head, &cv.target) == want {
                         tagged = true;
                         proofs.extend(cv.proof.clone());
                         if let Some(b) = &cv.bind {
-                            cases.extend(b.places.passed.iter().cloned());
+                            b.places.passed.add_to(&mut at, &mut seen);
                         }
                     }
                 }
+                let names = evidence::names_at(cases, at);
                 (
                     target,
                     evidence::state_of(false, tagged, false, &proofs, runs),
-                    cases,
+                    names,
                 )
             }
         };
-        cases.sort();
-        cases.dedup();
         out.push(ProofEntry {
             requirement: name,
             state: state.name().to_string(),
-            cases: ProofCases::digest_of(&cases),
+            cases: ProofCases::digest_of(&names),
         });
     }
     out.sort_by(|a, b| a.requirement.cmp(&b.requirement));
