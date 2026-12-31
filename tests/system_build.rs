@@ -315,7 +315,12 @@ fn rule_4_without_the_variable_the_command_is_npx_with_the_pin() {
         lines[1].starts_with("--yes likec4@1.62.0 export json --skip-layout -o "),
         "{log}"
     );
-    // An npx that is absent is a command that cannot start.
+    // An npx that is absent is a command that cannot start. The run needs
+    // `git` on the path, and it must not find a real `npx`.
+    let usr = |p: &str| std::path::Path::new(p).exists();
+    if !usr("/usr/bin/git") || usr("/usr/bin/npx") {
+        return;
+    }
     let empty = t.repo.dir.join("emptybin");
     std::fs::create_dir_all(&empty).unwrap();
     let both = std::env::join_paths([empty.as_path(), std::path::Path::new("/usr/bin")]).unwrap();
@@ -325,14 +330,11 @@ fn rule_4_without_the_variable_the_command_is_npx_with_the_pin() {
         &[("PATH", both)],
         &["SPEC_DNA_LIKEC4"],
     );
-    let usr = |p: &str| std::path::Path::new(p).exists();
-    if usr("/usr/bin/git") && !usr("/usr/bin/npx") {
-        assert_eq!(code, 4, "{err}");
-        assert!(
-            err.contains("cannot start `npx --yes likec4@1.62.0`"),
-            "{err}"
-        );
-    }
+    assert_eq!(code, 4, "{err}");
+    assert!(
+        err.contains("cannot start `npx --yes likec4@1.62.0`"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -353,8 +355,10 @@ fn rule_5_the_stamp_holds_the_sources_the_version_and_the_export() {
             "{v}"
         );
     }
-    // The hash of the bytes of BODY, as `hash_bytes` gives it.
-    assert_eq!(t.stamp("export").len(), 16);
+    // The first 8 bytes of SHA-256 over the bytes of the export, and over the
+    // text `spec-dna-system 1\n<path> <hash of the bytes>\n` of the one source.
+    assert_eq!(t.stamp("export"), "37587d835e9973f6");
+    assert_eq!(t.stamp("sources"), "89e3f2b4986811d7");
     let first = t.stamp("export");
     t.repo.write("fake/body.json", &format!("{BODY}\n"));
     t.ok();
