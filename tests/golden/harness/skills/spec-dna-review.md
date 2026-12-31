@@ -37,6 +37,6 @@ Review the diff in 3 passes. For each finding, give the file and the line.
 ## Do not report
 
 - A finding of `spec-dna check`. CI runs it.
-- The text of a file that spec-dna generates: each file with a `spec-dna harness` marker, `.claude/skills/spec-dna/SKILL.md`, the spec-dna lines of `CLAUDE.md` and `AGENTS.md`, and the entries of `.claude/settings.json` for `model`, `modelSettings`, `fallbackModel`, `advisorModel`, `permissions.deny`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and each `spec-dna hook` command.
+- The text of a file that spec-dna generates: each file with a `spec-dna harness` marker, `.claude/skills/spec-dna/SKILL.md`, the spec-dna lines of `CLAUDE.md` and `AGENTS.md`, and the entries of `.claude/settings.json` for `model`, `modelSettings`, `fallbackModel`, `permissions.deny`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and each `spec-dna hook` command.
 
-<!-- spec-dna harness v{VERSION} h:5e2e6537227c836b -->
+<!-- spec-dna harness v{VERSION} h:750398b5f1583ca8 -->

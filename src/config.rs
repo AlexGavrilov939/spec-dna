@@ -1458,6 +1458,9 @@ impl Profile {
             // 2026-12-27; ADR 0058). `lite` keeps the warning.
             "SD943" => (Some(W), Some(E), Some(E)),
             "SD507" => (None, None, Some(W)),
+            // An advisor model in `[harness.roles]` (ADR 0062). A new rule is a
+            // warning (ADR 0003). Off in `lite`.
+            "SD508" => (None, Some(W), Some(W)),
             // The test reports (design 0.8.0, D1). Off in `lite`. The codes run
             // only with a `[evidence] reports` key that is not empty.
             "SD613" | "SD614" | "SD615" | "SD617" => (None, Some(E), Some(E)),
@@ -6265,6 +6268,8 @@ required-sections = { incident = [["Summary", "Zusammenfassung"], ["Root cause"]
         let mut rkeys = keys(harness.get("properties").get("roles"));
         rkeys.sort();
         let mut roles: Vec<&str> = crate::harness::Role::ALL.iter().map(|r| r.key()).collect();
+        // The entry `advisor` ended in 0.11.0, and the parser still reads it.
+        roles.push("advisor");
         roles.sort();
         assert_eq!(rkeys, roles);
         for gone in ["reviewer", "spec-writer"] {

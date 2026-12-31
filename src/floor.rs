@@ -468,6 +468,7 @@ impl Tools<'_> {
             || path == adapters::SKILL
             || path == ".github/workflows/spec-dna.yml"
             || path == harness::TEAM_PAGE
+            || path == harness::LEGACY_ADVISOR_AGENT
             || harness::Role::ALL
                 .iter()
                 .any(|r| r.agent().is_some_and(|d| d.path() == path))

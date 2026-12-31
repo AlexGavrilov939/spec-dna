@@ -2097,6 +2097,59 @@ fn transcript_cost_marks_an_advisor_with_no_price_as_partial() {
 }
 
 #[test]
+fn transcript_cost_prices_a_past_advisor_call_with_no_entry_as_0_10_4_did() {
+    // 0.10.4 read a table with no entry `advisor` as `fable`. The owner removes
+    // the entry, as SD508 asks, and the price of the past calls stays.
+    let usage = cost_usage(30, 100, 3000, 200, "");
+    let line = cost_line(None, None, "m1", "model-x", &usage, &advisor_block("a1"));
+    let repo = |harness: &str, roles: &str| {
+        let r = Repo::empty();
+        r.write("prices.toml", CASE_PRICES);
+        r.write(
+            "spec-dna.toml",
+            &format!(
+                "spec-dna = \"0.1.0\"\n\n[harness]\nlevel = \"{harness}\"\n{roles}\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+            ),
+        );
+        r
+    };
+    let priced = "  advisor: 1 calls, at least 0.031300 USD\n";
+    let unpriced = "  advisor: 1 calls, no price\n";
+    for (level, roles, want) in [
+        ("lean", "", priced),
+        (
+            "lean",
+            "\n[harness.roles]\nverifier = { claude-code = \"opus\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"fable\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { agent = \"opus\" }\n",
+            priced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"none\" }\n",
+            unpriced,
+        ),
+        (
+            "lean",
+            "\n[harness.roles]\nadvisor = { claude-code = \"inherit\" }\n",
+            unpriced,
+        ),
+        ("none", "", unpriced),
+    ] {
+        let (text, _) = cost_of(&repo(level, roles), &line);
+        assert_has(&text, &[want]);
+    }
+}
+
+#[test]
 fn transcript_cost_takes_the_role_of_a_subagent_from_its_lines() {
     let r = cost_repo(Some("fable"));
     let usage = cost_usage(1000, 0, 0, 0, "");
@@ -5271,7 +5324,7 @@ fn init_asks_on_a_terminal() {
         "11. CI step (github, gitlab, none), hook (pre-commit, husky, lefthook, none) and base branch [github, pre-commit, main]: ",
         "12. Agent harness (none, lean, full) [lean]: ",
         "12. Harness parts (skills=<names or none> review-md=<true or false> protect-tests=<fix-branches, always or off>) [skills=brainstorm,specify,clarify,write-plan,execute,tdd,review,verify,finish,debug,post-mortem review-md=true protect-tests=fix-branches]: ",
-        "13. Models (role=model[:effort] ...) [orchestrator=opus:xhigh advisor=fable verifier=opus:high acceptor=opus:high researcher=haiku:high helper=haiku implementer=sonnet:high code-simplifier=sonnet:high]: ",
+        "13. Models (role=model[:effort] ...) [orchestrator=opus:xhigh verifier=opus:high acceptor=opus:high researcher=haiku:high helper=haiku implementer=sonnet:high code-simplifier=sonnet:high]: ",
         "14. Evals (none, skeleton) [skeleton]: ",
         "Agent harness: full (for Claude Code)",
         "  create .claude/agents/verifier.md (agent verifier: sonnet, medium)",
@@ -6042,7 +6095,7 @@ fn init_preview_shows_how_each_answer_was_applied() {
         "  10. agent adapters: skill (changed from agents-md, claude-md, skill) -> .claude/skills/spec-dna/SKILL.md",
         "  11. CI step, hook and base branch: none, none, main (default, writes nothing)",
         "  12. agent harness: lean (default) -> [harness] level = \"lean\", ",
-        "  13. harness models: orchestrator=opus:xhigh advisor=fable ",
+        "  13. harness models: orchestrator=opus:xhigh verifier=opus:high ",
     ] {
         assert!(shown.contains(want), "{want}:\n{shown}");
     }

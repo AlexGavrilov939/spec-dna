@@ -906,7 +906,6 @@ fn reconfigure_keeps_each_key_that_0_8_0_added() {
         ("layers.summaries.types", list(&["summary"])),
         ("harness.roles.acceptor.claude-code", s("sonnet")),
         ("harness.roles.acceptor.effort", s("low")),
-        ("harness.roles.acceptor.advisor", Value::Boolean(true)),
     ];
     let mut report = Vec::new();
     for profile in ["lite", "standard", "strict"] {
@@ -916,7 +915,7 @@ fn reconfigure_keeps_each_key_that_0_8_0_added() {
         r.write(
             "spec-dna.toml",
             &format!(
-                "spec-dna = \"{VERSION}\"\nprofile = \"{profile}\"\n\n[change]\npolicy = \"three-class\"\ngate = \"warn\"\nacceptance-for = \"none\"\nhigher-risk-acceptors = 3\ninvariants = true\nmax-task-files = 5\n\n[owners]\n\"src/**\" = [\"security\"]\n\n[budgets.area]\nsoft = 111\nhard = 222\n\n[budgets.summary]\nsoft = 33\nhard = 44\n\n[evidence]\nreports = [\"reports/**/*.xml\"]\nreliable-runs = 4\nreliable-for = \"all\"\ntree-exclude = [\"**/*.txt\"]\n\n[rules]\nacceptance = \"off\"\nrollup = \"warning\"\narea-budget = \"off\"\nproof = \"off\"\nreports = \"off\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[harness]\nlevel = \"lean\"\n\n[harness.roles]\nacceptor = {{ claude-code = \"sonnet\", effort = \"low\", advisor = true }}\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
+                "spec-dna = \"{VERSION}\"\nprofile = \"{profile}\"\n\n[change]\npolicy = \"three-class\"\ngate = \"warn\"\nacceptance-for = \"none\"\nhigher-risk-acceptors = 3\ninvariants = true\nmax-task-files = 5\n\n[owners]\n\"src/**\" = [\"security\"]\n\n[budgets.area]\nsoft = 111\nhard = 222\n\n[budgets.summary]\nsoft = 33\nhard = 44\n\n[evidence]\nreports = [\"reports/**/*.xml\"]\nreliable-runs = 4\nreliable-for = \"all\"\ntree-exclude = [\"**/*.txt\"]\n\n[rules]\nacceptance = \"off\"\nrollup = \"warning\"\narea-budget = \"off\"\nproof = \"off\"\nreports = \"off\"\n\n[layers.requirements]\ntypes = [\"requirements\"]\n\n[layers.intent]\ntypes = [\"intent\", \"spec\", \"plan\"]\n\n[layers.summaries]\ntypes = [\"summary\"]\n\n[harness]\nlevel = \"lean\"\n\n[harness.roles]\nacceptor = {{ claude-code = \"sonnet\", effort = \"low\" }}\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
             ),
         );
         r.commit("set the keys");
@@ -986,364 +985,7 @@ fn reconfigure_keeps_the_acceptor_entry_where_the_role_is_not_in_use() {
     }
 }
 
-// ---- The key `advisor` of the acceptor (design 0.8.0, D81) ----
-
-/// The line that `acceptor.md` has with `advisor = false` (D81 item 4).
-const NO_ADVISOR: &str = "Advisor: do not consult the advisor in this task. This rule has priority over each project instruction that tells you to consult the advisor.";
-
-const ACCEPTOR_FILE: &str = ".claude/agents/acceptor.md";
-
-/// `[harness.roles] acceptor.advisor` of `spec-dna.toml`.
-fn advisor_key(r: &Repo) -> Option<bool> {
-    at(&table(r), "harness.roles.acceptor.advisor").and_then(toml::Value::as_bool)
-}
-
-/// The number of lines of `acceptor.md` that are the line of the key, or
-/// `None` if the file does not exist.
-fn advisor_lines(r: &Repo) -> Option<usize> {
-    fs::read_to_string(r.dir.join(ACCEPTOR_FILE))
-        .ok()
-        .map(|t| t.matches(NO_ADVISOR).count())
-}
-
-/// The profile answers of a project at the level `lean`.
-fn answers_of(profile: &str) -> String {
-    format!("profile = \"{profile}\"\nharness = \"lean\"\n")
-}
-
-/// The test of the owner (Q54). `init` writes the default of each profile: the
-/// key and the text of the agent `acceptor`.
-#[test]
-fn each_profile_writes_the_advisor_of_the_acceptor() {
-    assert_eq!(NO_ADVISOR.len(), 141);
-    for (profile, key, lines) in [
-        ("lite", None, None),
-        ("standard", Some(false), Some(1)),
-        ("strict", Some(true), Some(0)),
-    ] {
-        let r = repo();
-        let (code, out, err) = init_with(&r, &answers_of(profile), &[]);
-        assert_eq!(code, 0, "{profile}: {out}{err}");
-        assert_eq!(
-            advisor_key(&r),
-            key,
-            "{profile}: {}",
-            r.read("spec-dna.toml")
-        );
-        assert_eq!(advisor_lines(&r), lines, "{profile}");
-        if profile == "lite" {
-            // The role does not exist: no entry and no file, as in 0.7.1.
-            assert!(
-                at(&table(&r), "harness.roles.acceptor").is_none(),
-                "{}",
-                r.read("spec-dna.toml")
-            );
-        }
-        let (code, out, err) = run(&r, &["check"]);
-        assert_eq!(code, 0, "{profile}: {out}{err}");
-    }
-}
-
-/// `--reconfigure` keeps the key, also a value that is the default of the
-/// profile, and it never writes the key twice. A file with the entry and no key
-/// gets the default of its profile.
-#[test]
-fn reconfigure_keeps_the_advisor_of_the_acceptor_in_each_profile() {
-    for profile in ["standard", "strict"] {
-        let default = profile == "strict";
-        for value in [true, false] {
-            let r = repo();
-            let answers = answers_of(profile);
-            let (code, out, err) = init_with(&r, &answers, &[]);
-            assert_eq!(code, 0, "{profile} {value}: {out}{err}");
-            let text = r.read("spec-dna.toml").replace(
-                &format!("advisor = {default}"),
-                &format!("advisor = {value}"),
-            );
-            r.write("spec-dna.toml", &text);
-            r.commit("set the key");
-            for round in 1..=2 {
-                let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-                assert_eq!(code, 0, "{profile} {value} {round}: {out}{err}");
-                assert_eq!(advisor_key(&r), Some(value), "{profile} {value} {round}");
-                assert_eq!(
-                    r.read("spec-dna.toml").matches(", advisor = ").count(),
-                    1,
-                    "{profile} {value} {round}"
-                );
-                assert_eq!(
-                    advisor_lines(&r),
-                    Some(usize::from(!value)),
-                    "{profile} {value} {round}"
-                );
-            }
-        }
-        // A file of the release candidate: the entry has no key.
-        let r = repo();
-        let answers = answers_of(profile);
-        let (code, out, err) = init_with(&r, &answers, &[]);
-        assert_eq!(code, 0, "{profile}: {out}{err}");
-        let text = r
-            .read("spec-dna.toml")
-            .replace(&format!(", advisor = {default}"), "");
-        r.write("spec-dna.toml", &text);
-        r.commit("remove the key");
-        let mut first = String::new();
-        for round in 1..=2 {
-            let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-            assert_eq!(code, 0, "{profile} {round}: {out}{err}");
-            assert_eq!(advisor_key(&r), Some(default), "{profile} {round}");
-            if round == 1 {
-                first = r.read("spec-dna.toml");
-            } else {
-                assert_eq!(r.read("spec-dna.toml"), first, "{profile}: second run");
-            }
-        }
-    }
-}
-
-/// A new answer to question 1 moves a value that is the default of the old
-/// profile to the default of the new profile (D81 item 7). Another value stays.
-#[test]
-fn reconfigure_with_another_profile_moves_a_default_advisor() {
-    let r = repo();
-    let (code, out, err) = init_with(&r, &answers_of("standard"), &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(false));
-    r.commit("adopt spec-dna");
-    // `standard` to `strict`: the default `false` becomes `true`.
-    let (code, out, err) = init_with(&r, &answers_of("strict"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(true), "{}", r.read("spec-dna.toml"));
-    assert_eq!(advisor_lines(&r), Some(0));
-    // A second run with the same profile changes nothing.
-    let first = r.read("spec-dna.toml");
-    let (code, out, err) = init_with(&r, &answers_of("strict"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(r.read("spec-dna.toml"), first);
-    r.commit("strict");
-    // The way back: `true` becomes `false`, and the line returns.
-    let (code, out, err) = init_with(&r, &answers_of("standard"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(false), "{}", r.read("spec-dna.toml"));
-    assert_eq!(advisor_lines(&r), Some(1));
-    let (code, out, err) = run(&r, &["check"]);
-    assert_eq!(code, 0, "{out}{err}");
-
-    // A value that is not the default of the old profile stays: `true` in a
-    // `standard` file stays in `strict`.
-    let r = repo();
-    let (code, out, err) = init_with(&r, &answers_of("standard"), &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    let text = r
-        .read("spec-dna.toml")
-        .replace("advisor = false", "advisor = true");
-    r.write("spec-dna.toml", &text);
-    r.commit("set the key");
-    let (code, out, err) = init_with(&r, &answers_of("strict"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(true));
-    assert_eq!(advisor_lines(&r), Some(0));
-    // The file is now the same as a `strict` file with the default, so the way
-    // back moves the value: a file holds no mark of the person (D81 item 7).
-    let fresh = repo();
-    let (code, out, err) = init_with(&fresh, &answers_of("strict"), &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(
-        at(&table(&r), "harness.roles.acceptor"),
-        at(&table(&fresh), "harness.roles.acceptor")
-    );
-    assert_eq!(r.read(ACCEPTOR_FILE), fresh.read(ACCEPTOR_FILE));
-    r.commit("strict");
-    let (code, out, err) = init_with(&r, &answers_of("standard"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(false));
-
-    // `false` in a `strict` file is not the default of `strict`: it stays.
-    let r = repo();
-    let (code, out, err) = init_with(&r, &answers_of("strict"), &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    let text = r
-        .read("spec-dna.toml")
-        .replace("advisor = true", "advisor = false");
-    r.write("spec-dna.toml", &text);
-    r.commit("set the key");
-    let (code, out, err) = init_with(&r, &answers_of("standard"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), Some(false));
-    assert_eq!(advisor_lines(&r), Some(1));
-}
-
-/// A `lite` file with a kept entry (a model of a person) and `advisor = true`
-/// keeps the value when the answer to question 1 is `standard` (D81 item 7: `lite`
-/// has no default to move). It keeps it also when the skill `review` returns.
-#[test]
-fn reconfigure_from_lite_keeps_the_advisor_of_a_kept_entry() {
-    let file = |skills: &str| {
-        format!(
-            "spec-dna = \"{VERSION}\"\nprofile = \"lite\"\n\n[harness]\nlevel = \"lean\"\nskills = {skills}\n\n[harness.roles]\nacceptor = {{ claude-code = \"sonnet\", effort = \"high\", advisor = true }}\n\n[[roots]]\npath = \"docs\"\ntype = \"mixed\"\n"
-        )
-    };
-    let answers = answers_of("standard");
-    let want = Some(true);
-    // Without `review`, the role does not exist: the entry stays, with no file.
-    let r = repo();
-    r.write("docs/a.md", "# A\n\nText.\n");
-    r.write("spec-dna.toml", &file("[\"brainstorm\"]"));
-    r.commit("set the role");
-    let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), want, "{}", r.read("spec-dna.toml"));
-    assert_eq!(
-        at(&table(&r), "harness.roles.acceptor.claude-code").and_then(toml::Value::as_str),
-        Some("sonnet")
-    );
-    assert_eq!(advisor_lines(&r), None);
-    // The skill `review` returns: the file has no line, and `check` is clean.
-    r.write(
-        "spec-dna.toml",
-        &r.read("spec-dna.toml")
-            .replace("skills = [\"brainstorm\"]", "skills = [\"review\"]"),
-    );
-    r.commit("add review");
-    let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), want, "{}", r.read("spec-dna.toml"));
-    assert_eq!(advisor_lines(&r), Some(0));
-    r.commit("reconfigure");
-    let (code, out, err) = run(&r, &["check"]);
-    assert_eq!(code, 0, "{out}{err}");
-    // With `review` in the list at once, the role appears with the answer
-    // `standard`, and the value is not the default of `lite` to move.
-    let r = repo();
-    r.write("docs/a.md", "# A\n\nText.\n");
-    r.write("spec-dna.toml", &file("[\"review\"]"));
-    r.commit("set the role");
-    let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(advisor_key(&r), want, "{}", r.read("spec-dna.toml"));
-    assert_eq!(advisor_lines(&r), Some(0));
-}
-
-/// Where the role `acceptor` does not exist, the key `advisor` alone never
-/// keeps the entry (D81 item 8). A model or an effort of a person keeps it, with
-/// its key.
-#[test]
-fn reconfigure_drops_an_entry_with_no_effect_that_holds_only_the_advisor() {
-    let skills_of_file = |r: &Repo, list: &str| {
-        let text = r.read("spec-dna.toml");
-        let line = text
-            .lines()
-            .find(|l| l.starts_with("skills = "))
-            .unwrap()
-            .to_string();
-        r.write(
-            "spec-dna.toml",
-            &text.replace(&line, &format!("skills = {list}")),
-        );
-        r.commit("set the skills");
-    };
-    // The skill `review` goes: the default entry goes too, with its key.
-    for (profile, value) in [("standard", false), ("standard", true), ("strict", true)] {
-        let r = repo();
-        let answers = answers_of(profile);
-        let (code, out, err) = init_with(&r, &answers, &[]);
-        assert_eq!(code, 0, "{profile}: {out}{err}");
-        let text = r.read("spec-dna.toml").replace(
-            &format!("advisor = {}", profile == "strict"),
-            &format!("advisor = {value}"),
-        );
-        r.write("spec-dna.toml", &text);
-        skills_of_file(&r, "[\"brainstorm\"]");
-        let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-        assert_eq!(code, 0, "{profile} {value}: {out}{err}");
-        let t = table(&r);
-        assert!(
-            at(&t, "harness.roles.acceptor").is_none(),
-            "{profile} {value}: {}",
-            r.read("spec-dna.toml")
-        );
-        assert_eq!(advisor_lines(&r), None, "{profile} {value}");
-    }
-    // A model of a person keeps the entry with both values.
-    let r = repo();
-    let answers = answers_of("standard");
-    let (code, out, err) = init_with(&r, &answers, &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    let text = r.read("spec-dna.toml").replace(
-        "claude-code = \"opus\", effort = \"high\", advisor = false",
-        "claude-code = \"sonnet\", effort = \"high\", advisor = true",
-    );
-    r.write("spec-dna.toml", &text);
-    skills_of_file(&r, "[\"brainstorm\"]");
-    let (code, out, err) = init_with(&r, &answers, &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    let t = table(&r);
-    assert_eq!(
-        at(&t, "harness.roles.acceptor.claude-code").and_then(toml::Value::as_str),
-        Some("sonnet")
-    );
-    assert_eq!(advisor_key(&r), Some(true));
-    // A `strict` file that moves to `lite` loses the entry.
-    let r = repo();
-    let (code, out, err) = init_with(&r, &answers_of("strict"), &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    r.commit("adopt spec-dna");
-    let (code, out, err) = init_with(&r, &answers_of("lite"), &["--reconfigure"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(
-        at(&table(&r), "harness.roles.acceptor").is_none(),
-        "{}",
-        r.read("spec-dna.toml")
-    );
-}
-
-/// The warning of D97: the advisor is on, and no change has a class.
-const NO_CLASS_WARNING: &str = "warning: the advisor is on, and the policy `none` has no change of class `higher-risk`, so the model-team line asks for no consult; write advisor=none, or choose the policy three-class or two-class";
-
-#[test]
-fn the_advisor_with_the_policy_none_gives_a_warning() {
-    let r = repo();
-    let answers = "change-policy = \"none\"\nharness-models = [\"advisor=fable\"]\n";
-    let (code, out, err) = init_with(&r, answers, &["--dry-run"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains(NO_CLASS_WARNING), "{out}");
-    let (code, out, err) = init_with(&r, answers, &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains(NO_CLASS_WARNING), "{out}");
-    // A plain `init` on the configuration gives the warning too.
-    let (code, out, err) = run(&r, &["init"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains(NO_CLASS_WARNING), "{out}");
-}
-
-#[test]
-fn no_advisor_or_a_change_policy_gives_no_warning_of_the_advisor() {
-    for answers in [
-        "change-policy = \"three-class\"\nharness-models = [\"advisor=fable\"]\n",
-        "change-policy = \"two-class\"\nharness-models = [\"advisor=fable\"]\n",
-        "change-policy = \"none\"\nharness-models = [\"advisor=none\"]\n",
-        "change-policy = \"none\"\nharness = \"none\"\n",
-    ] {
-        let r = repo();
-        let (code, out, err) = init_with(&r, answers, &[]);
-        assert_eq!(code, 0, "{answers}: {out}{err}");
-        assert!(!out.contains("has no change of class"), "{answers}: {out}");
-        let (code, out, err) = run(&r, &["init"]);
-        assert_eq!(code, 0, "{answers}: {out}{err}");
-        assert!(!out.contains("has no change of class"), "{answers}: {out}");
-    }
-}
-
-// ---- The advisor of a new project (design 0.8.1, D97) ----
-
-/// The row of the role `advisor` of a new project of `lite` or `standard`.
-const NO_ADVISOR_ROW: &str =
-    "\nadvisor = { claude-code = \"none\", agent = \"opus\", effort = \"xhigh\" }\n";
-
-/// The row of the role `advisor` of a new project of `strict`.
-const ADVISOR_ROW: &str =
-    "\nadvisor = { claude-code = \"fable\", agent = \"opus\", effort = \"xhigh\" }\n";
+// ---- The advisor role ended (0.11.0, ADR 0062) ----
 
 const FALLBACK: &str = ".claude/agents/fallback-advisor.md";
 
@@ -1355,14 +997,19 @@ fn harness_golden(name: &str) -> String {
 /// The project has no row, no setting, no file and no sentence of the advisor.
 fn assert_no_advisor(r: &Repo, profile: &str) {
     let cfg = r.read("spec-dna.toml");
-    assert!(cfg.contains(NO_ADVISOR_ROW), "{profile}:\n{cfg}");
+    assert!(!cfg.contains("advisor"), "{profile}:\n{cfg}");
     assert!(!r.dir.join(FALLBACK).exists(), "{profile}: {FALLBACK}");
     let settings = r.read(".claude/settings.json");
-    assert!(!settings.contains("advisorModel"), "{profile}:\n{settings}");
+    assert!(!settings.contains("advisor"), "{profile}:\n{settings}");
     let claude = r.read("CLAUDE.md");
     for gone in ["advisor", "consult"] {
         assert!(!claude.contains(gone), "{profile}: {gone}\n{claude}");
     }
+    let page = r.read(".claude/agents/model-team.md");
+    assert!(
+        !page.to_lowercase().contains("advisor"),
+        "{profile}:\n{page}"
+    );
 }
 
 #[test]
@@ -1392,27 +1039,18 @@ fn a_new_standard_project_has_no_advisor() {
 }
 
 #[test]
-fn a_new_strict_project_has_the_advisor() {
+fn a_new_strict_project_has_no_advisor_either() {
     let r = repo();
     let (code, out, err) = init_with(&r, "profile = \"strict\"\n", &[]);
     assert_eq!(code, 0, "{out}{err}");
-    let cfg = r.read("spec-dna.toml");
-    assert!(cfg.contains(ADVISOR_ROW), "{cfg}");
-    assert!(r.dir.join(FALLBACK).exists(), "{out}");
-    let settings = r.read(".claude/settings.json");
-    assert!(
-        settings.contains("\"advisorModel\": \"fable\""),
-        "{settings}"
-    );
-    let claude = r.read("CLAUDE.md");
-    assert!(claude.contains("Consult the advisor only"), "{claude}");
-    // With the advisor, the restart line is the line of 0.8.0.
+    assert_no_advisor(&r, "strict");
     assert!(
         out.contains(
-            "\nRestart Claude Code. Then check: the header shows the main model, /advisor shows the advisor, and @ lists the agents.\n"
+            "\nRestart Claude Code. Then check: the header shows the main model, and @ lists the agents.\n"
         ),
         "{out}"
     );
+    assert!(!out.to_lowercase().contains("advisor"), "{out}");
 }
 
 // ---- The keys of the 3 hooks (harness additions of 0.8.1) ----
@@ -1571,6 +1209,14 @@ const CHECK_LIST_0_8_0: &str = "\n## Check after a restart\n\n1. Read the header
 /// The list of this release for a team with no advisor (ADR 0032).
 const CHECK_LIST_NO_ADVISOR: &str = "\n## Check after a restart\n\n1. Read the header. It shows the main model.\n2. Type `@`. The list shows the agents.\n3. Run `/tasks`. It lists the running agents.\n4. Run `/usage`. It shows the cost of each model.\n";
 
+/// The 2 sentences of the team page that 0.8.0 wrote with the advisor, and the
+/// sentences of this release (ADR 0062).
+const RELOAD_0_8_0: &str = "Claude Code reloads `advisorModel`, `fallbackModel`, `env` and the `.claude/agents` directory while it runs.";
+const RELOAD_NOW: &str =
+    "Claude Code reloads `fallbackModel`, `env` and the `.claude/agents` directory while it runs.";
+const PRECEDENCE_0_8_0: &str = "The options `--model`, `--effort` and `--advisor`, and a resumed session, have priority over this project file.";
+const PRECEDENCE_NOW: &str = "The options `--model` and `--effort`, and a resumed session, have priority over this project file.";
+
 /// The hash that a marker has for `body`: the first 8 bytes of SHA-256 over
 /// the text with each run of white space as one space. The page is in ASCII.
 fn marker_hash(body: &str) -> String {
@@ -1593,9 +1239,10 @@ fn names_in(r: &Repo, dir: &str) -> Vec<String> {
 }
 
 /// Guard: each generated file of a new project of `lite` keeps its bytes. Only
-/// `spec-dna.toml` gets new lines, and this test does not read it. The one
-/// exception is the check list of the team page: a team with no advisor has no
-/// step on it (ADR 0032).
+/// `spec-dna.toml` gets new lines, and this test does not read it. The
+/// exceptions are the 3 places of the team page that named the advisor: the
+/// check list (ADR 0032), the sentence on the reload and the sentence on the
+/// precedence (ADR 0062).
 #[test]
 fn a_new_lite_project_keeps_the_files_of_0_8_0() {
     let version = |line: &str| line.replace("{V}", VERSION);
@@ -1647,15 +1294,18 @@ fn a_new_lite_project_keeps_the_files_of_0_8_0() {
             format!("{} -->\n", marker_hash(body)),
             "{level}:\n{page}"
         );
-        // With the list of 0.8.0 in place of the new list, the text has the
-        // hash that 0.8.0 wrote. So the list is the only change.
+        // With the 3 places of 0.8.0 in place of the new ones, the text has the
+        // hash that 0.8.0 wrote. So these places are the only change.
+        for part in [CHECK_LIST_NO_ADVISOR, RELOAD_NOW, PRECEDENCE_NOW] {
+            assert_eq!(body.matches(part).count(), 1, "{level}: {part}\n{page}");
+        }
         assert_eq!(
-            body.matches(CHECK_LIST_NO_ADVISOR).count(),
-            1,
-            "{level}:\n{page}"
-        );
-        assert_eq!(
-            marker_hash(&body.replace(CHECK_LIST_NO_ADVISOR, CHECK_LIST_0_8_0)),
+            marker_hash(
+                &body
+                    .replace(CHECK_LIST_NO_ADVISOR, CHECK_LIST_0_8_0)
+                    .replace(RELOAD_NOW, RELOAD_0_8_0)
+                    .replace(PRECEDENCE_NOW, PRECEDENCE_0_8_0)
+            ),
             hash,
             "{level}:\n{page}"
         );
@@ -1680,7 +1330,7 @@ fn a_new_lite_project_keeps_the_files_of_0_8_0() {
     // page.
     let r = repo();
     let answers = format!(
-        "profile = \"lite\"\nharness = \"full\"\nharness-models = [\"advisor=fable\"]\nharness-skills = [{}]\nharness-review-md = true\nharness-protect-tests = \"fix-branches\"\n",
+        "profile = \"lite\"\nharness = \"full\"\nharness-skills = [{}]\nharness-review-md = true\nharness-protect-tests = \"fix-branches\"\n",
         all_skills()
             .iter()
             .map(|s| format!("\"{s}\""))
@@ -1712,116 +1362,32 @@ fn reconfigure(r: &Repo, answers: &str) -> String {
     out
 }
 
-/// Asserts the row of the role `advisor` and the file of `fallback-advisor`.
-fn assert_row(r: &Repo, row: &str, what: &str) {
-    let cfg = r.read("spec-dna.toml");
-    assert!(cfg.contains(row), "{what}:\n{cfg}");
-    assert_eq!(r.dir.join(FALLBACK).exists(), row == ADVISOR_ROW, "{what}");
-}
-
-/// L3: under `--reconfigure`, a new answer to question 1 moves no role
-/// `advisor` of a harness that the file has. Question 13 changes the role.
+/// A new answer to question 1 moves no advisor, because no profile has one
+/// (ADR 0062).
 #[test]
-fn reconfigure_keeps_the_advisor_with_a_new_profile() {
-    let strict = "profile = \"strict\"\n";
-    let standard = "profile = \"standard\"\n";
-    let lite = "profile = \"lite\"\n";
-    let r = project_of("standard");
-    let out = reconfigure(&r, strict);
-    assert_row(&r, NO_ADVISOR_ROW, "standard to strict");
-    assert!(
-        !r.read(".claude/settings.json").contains("advisorModel"),
-        "{out}"
-    );
-    assert!(
-        out.contains("answer questions 4, 5, 12, 13 and 14 to change them (docs/profiles.md)"),
-        "{out}"
-    );
-    // The other direction: the advisor of `strict` stays, with its setting.
-    let r = project_of("strict");
-    let out = reconfigure(&r, standard);
-    assert_row(&r, ADVISOR_ROW, "strict to standard");
-    assert!(
-        r.read(".claude/settings.json")
-            .contains("\"advisorModel\": \"fable\""),
-        "{out}"
-    );
-    assert!(!out.contains("kept advisorModel"), "{out}");
-    // The same with `lite`.
-    reconfigure(&r, lite);
-    assert_row(&r, ADVISOR_ROW, "standard to lite");
-    let r = project_of("lite");
-    reconfigure(&r, strict);
-    assert_row(&r, NO_ADVISOR_ROW, "lite to strict");
-    // A value that a person set stays.
-    let r = project_of("standard");
-    reconfigure(&r, "harness-models = [\"advisor=opus\"]\n");
-    let opus = "\nadvisor = { claude-code = \"opus\", agent = \"opus\", effort = \"xhigh\" }\n";
-    for profile in [strict, standard] {
-        reconfigure(&r, profile);
-        let cfg = r.read("spec-dna.toml");
-        assert!(cfg.contains(opus), "{profile}:\n{cfg}");
+fn reconfigure_with_a_new_profile_writes_no_advisor() {
+    for (from, to) in [
+        ("standard", "strict"),
+        ("strict", "standard"),
+        ("standard", "lite"),
+        ("lite", "strict"),
+    ] {
+        let r = project_of(from);
+        assert_no_advisor(&r, from);
+        let out = reconfigure(&r, &format!("profile = \"{to}\"\n"));
+        assert_no_advisor(&r, &format!("{from} to {to}"));
+        assert!(
+            !out.to_lowercase().contains("advisor"),
+            "{from} to {to}: {out}"
+        );
     }
-    // Guard: the answer of question 13 wins, in each direction.
-    let r = project_of("standard");
-    reconfigure(
-        &r,
-        "profile = \"strict\"\nharness-models = [\"advisor=fable\"]\n",
-    );
-    assert_row(&r, ADVISOR_ROW, "the answer of question 13: fable");
-    reconfigure(
-        &r,
-        "profile = \"standard\"\nharness-models = [\"advisor=none\"]\n",
-    );
-    assert_row(&r, NO_ADVISOR_ROW, "the answer of question 13: none");
-    // With no answer, each project keeps its role.
-    let r = project_of("strict");
-    reconfigure(&r, "");
-    assert_row(&r, ADVISOR_ROW, "no answer");
 }
 
-/// L4: `--reconfigure` that turns the advisor off removes `advisorModel` if it
-/// has the model of the old configuration. The preview shows the removal.
+/// A harness from the level `none`, or from a file with no table `[harness]`,
+/// is new. It has no advisor in any profile.
 #[test]
-fn reconfigure_removes_advisor_model_with_the_advisor() {
-    let off = "harness-models = [\"advisor=none\"]\n";
-    let r = project_of("standard");
-    reconfigure(&r, "harness-models = [\"advisor=fable\"]\n");
-    let before = r.read(".claude/settings.json");
-    assert!(before.contains("\"advisorModel\": \"fable\""), "{before}");
-    let (code, out, err) = init_with(&r, off, &["--reconfigure", "--dry-run"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(out.contains("advisorModel removed"), "{out}");
-    assert!(
-        out.lines()
-            .any(|l| l.starts_with('-') && l.contains("\"advisorModel\": \"fable\"")),
-        "{out}"
-    );
-    assert_eq!(r.read(".claude/settings.json"), before);
-    let out = reconfigure(&r, off);
-    assert_no_advisor(&r, "standard, advisor=none");
-    assert!(!out.contains("kept advisorModel"), "{out}");
-    // Guard: another value is the value of a person. It stays, with its line.
-    let r = project_of("strict");
-    let settings = r
-        .read(".claude/settings.json")
-        .replace("\"advisorModel\": \"fable\"", "\"advisorModel\": \"opus\"");
-    r.write(".claude/settings.json", &settings);
-    r.commit("a person sets another advisor");
-    let out = reconfigure(&r, off);
-    assert!(out.contains("kept advisorModel: "), "{out}");
-    let settings = r.read(".claude/settings.json");
-    assert!(
-        settings.contains("\"advisorModel\": \"opus\""),
-        "{settings}"
-    );
-}
-
-/// Guard: under `--reconfigure`, a harness from the level `none`, or from a
-/// file with no table `[harness]`, is new. It takes the preset of the profile.
-#[test]
-fn reconfigure_gives_a_new_harness_the_advisor_of_the_profile() {
-    for (profile, row) in [("standard", NO_ADVISOR_ROW), ("strict", ADVISOR_ROW)] {
+fn reconfigure_gives_a_new_harness_no_advisor() {
+    for profile in ["standard", "strict"] {
         // From the level `none`.
         let r = repo();
         let answers = format!("profile = \"{profile}\"\nharness = \"none\"\n");
@@ -1829,7 +1395,7 @@ fn reconfigure_gives_a_new_harness_the_advisor_of_the_profile() {
         assert_eq!(code, 0, "{profile}: {out}{err}");
         r.commit("adopt spec-dna");
         reconfigure(&r, "harness = \"lean\"\n");
-        assert_row(&r, row, &format!("{profile}: from none"));
+        assert_no_advisor(&r, &format!("{profile}: from none"));
         // From a file with no table.
         let r = repo();
         r.write(
@@ -1841,28 +1407,25 @@ fn reconfigure_gives_a_new_harness_the_advisor_of_the_profile() {
         r.write("docs/a.md", "# A\n\nText.\n");
         r.commit("start");
         reconfigure(&r, "harness = \"lean\"\n");
-        assert_row(&r, row, &format!("{profile}: no table"));
+        assert_no_advisor(&r, &format!("{profile}: no table"));
     }
-    // A new harness and a new profile in one run: the new profile decides.
-    let r = repo();
-    let (code, out, err) = init_with(&r, "harness = \"none\"\n", &[]);
-    assert_eq!(code, 0, "{out}{err}");
-    r.commit("adopt spec-dna");
-    reconfigure(&r, "profile = \"strict\"\nharness = \"lean\"\n");
-    assert_row(&r, ADVISOR_ROW, "from none to strict");
 }
 
-/// Guard (D97, item 2): `upgrade` applies no preset. A project keeps its
-/// advisor, also with a table that has no row `advisor`, which still reads as
-/// `fable`.
+/// `upgrade` of a project of 0.6.1 to 0.7.1 removes the advisor that it had,
+/// also with a table that has no row `advisor`, which 0.10.4 read as `fable`.
+/// It leaves the row in the file, and SD508 asks the owner to remove it.
 #[test]
-fn upgrade_keeps_the_advisor_of_a_project_of_0_8_0() {
+fn upgrade_removes_the_advisor_of_a_project_of_0_8_0() {
     const ROW: &str =
         "advisor = { claude-code = \"fable\", agent = \"opus\", effort = \"xhigh\" }\n";
     for name in ["v061", "v070", "v071", "v071-lite", "v071-strict"] {
         for keep_row in [true, false] {
             let what = format!("{name}, row {keep_row}");
             let r = Repo::from_fixture(name, &[]);
+            assert!(
+                r.dir.join(FALLBACK).exists(),
+                "{what}: the fixture has the file"
+            );
             if !keep_row {
                 let cfg = r.read("spec-dna.toml");
                 assert_eq!(cfg.matches(ROW).count(), 1, "{what}\n{cfg}");
@@ -1874,27 +1437,21 @@ fn upgrade_keeps_the_advisor_of_a_project_of_0_8_0() {
             let cfg = r.read("spec-dna.toml");
             assert!(cfg.contains(&format!("spec-dna = \"{VERSION}\"")), "{cfg}");
             assert_eq!(cfg.contains(ROW), keep_row, "{what}\n{cfg}");
-            assert_eq!(cfg.contains("advisor = {"), keep_row, "{what}\n{cfg}");
-            let settings = r.read(".claude/settings.json");
+            assert!(!r.dir.join(FALLBACK).exists(), "{what}\n{out}");
             assert!(
-                settings.contains("\"advisorModel\": \"fable\""),
-                "{what}\n{settings}"
+                out.contains(&format!("removed {FALLBACK}\n")),
+                "{what}\n{out}"
             );
-            assert!(r.dir.join(FALLBACK).exists(), "{what}");
+            let settings = r.read(".claude/settings.json");
+            assert!(!settings.contains("advisor"), "{what}\n{settings}");
             let claude = r.read("CLAUDE.md");
-            assert!(claude.contains("The advisor (fable)"), "{what}\n{claude}");
-            // The advisor rule of the line changed: one note says so, with
-            // the files, and a second run is silent.
-            let notes: Vec<&str> = out
-                .lines()
-                .filter(|l| l.starts_with("note: the advisor rule changed in "))
-                .collect();
-            assert_eq!(notes.len(), 1, "{what}\n{out}");
-            assert!(notes[0].contains("`CLAUDE.md`"), "{what}\n{}", notes[0]);
+            assert!(!claude.contains("advisor"), "{what}\n{claude}");
+            // The removal of the file and of the key is one plan, and a second
+            // run is silent.
             r.commit("move to the new version");
             let (code, out, err) = run(&r, &["upgrade"]);
             assert_eq!(code, 0, "{what}: {out}{err}");
-            assert!(!out.contains("the advisor rule changed"), "{what}\n{out}");
+            assert!(out.contains("nothing to change"), "{what}\n{out}");
         }
     }
 }
@@ -2244,7 +1801,9 @@ fn upgrade_adds_no_line_where_the_project_has_no_agent_file_of_its_own() {
 }
 
 /// Guard: a project of 0.8.1 with no new key keeps the bytes of 0.8.1, and
-/// `check` gives no SD502.
+/// `check` gives no SD502. The 2 sentences of the team page that named the
+/// advisor changed in 0.11.0 (ADR 0062), so the golden file of the page has
+/// the new text.
 #[test]
 fn a_project_of_0_8_1_with_no_new_key_keeps_the_bytes_of_0_8_1() {
     let r = project_of_0_8_1("standard");
