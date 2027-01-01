@@ -69,15 +69,17 @@ jobs:
       - name: Build the tree binary
         run: cargo build --locked
 
-      # The model in docs/system is the source. The export that check reads is
-      # not in git, so this step makes it. LikeC4 needs Node 22.24.0 or later.
+      # The model in docs/system is the source, and git tracks its export
+      # (`[system] tracked = true`), so `check` needs no Node. The next step
+      # proves that the export is what LikeC4 gives. LikeC4 needs Node 22.24.0
+      # or later.
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.24.0"
 
-      - name: Build the system model
-        run: target/debug/spec-dna system build
+      - name: Check the export of the system model
+        run: target/debug/spec-dna system build --check
 
       - name: Check the draft of the system model
         run: scripts/system-draft-check.sh target/debug/spec-dna
