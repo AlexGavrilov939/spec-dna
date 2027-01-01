@@ -488,7 +488,7 @@ spec-dna system build [--json]
 spec-dna system build --check [--json]
 ```
 
-`system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`.
+`system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`. With `[system] tracked = true`, CI can run `spec-dna system build --check` instead.
 
 The command does these steps, and stops at the first that fails:
 
@@ -535,7 +535,7 @@ The exit codes are:
 
 1. It stops with exit code 3 if `[system] likec4` is absent.
 2. It reads the export and the stamp as `check` does. If SD651 or SD652 would report them, it stops with exit code 1 and prints the cause of that diagnostic. It does this also when the profile turns these codes off.
-3. It checks that the folder of the export takes a file. If not, it stops with exit code 4. Then it runs `likec4 validate <model>` and `likec4 export json --skip-layout -o <temporary file> <model>`, with the runner, the exit codes and the messages of `system build`. The temporary file is in the folder of the export. The command removes it at each end.
+3. It checks that the folder of the export takes a file. If not, it stops with exit code 4. Then it runs `likec4 validate <model>` and `likec4 export json --skip-layout -o <temporary file> <model>`, with the runner, the exit codes and the messages of `system build`. The temporary file is in the folder of the export. The command removes it at each end, except when a signal (SIGINT or SIGTERM) ends it.
 4. It compares the 2 exports.
 
 The comparison reads the parts that spec-dna reads:
