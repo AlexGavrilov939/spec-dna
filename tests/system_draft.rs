@@ -348,7 +348,7 @@ fn rule_3_the_draft_has_the_comment_the_specification_the_model_and_2_views() {
     let want = "\
 // Draft of the system model. `spec-dna adopt --system` wrote it.
 // A person must edit it: check each title, each path and each description.
-// The draft draws no relation. Comments after the model list what the command found.
+// The draft draws no relation. Comments in the model list what the command found.
 
 specification {
     element system
@@ -426,63 +426,10 @@ fn rule_4_the_ids_are_lower_case_ascii_and_start_with_a_letter() {
     }
 }
 
-/// The words that LikeC4 1.62.0 reserves, and that can be an id of lower case letters:
-/// the result of `likec4 validate` on each word of its grammar.
-const RESERVED: [&str; 53] = [
-    "and",
-    "border",
-    "color",
-    "description",
-    "dynamic",
-    "exclude",
-    "extend",
-    "extends",
-    "false",
-    "from",
-    "global",
-    "head",
-    "icon",
-    "icons",
-    "import",
-    "include",
-    "is",
-    "it",
-    "kind",
-    "likec4lib",
-    "line",
-    "link",
-    "metadata",
-    "multiple",
-    "not",
-    "notation",
-    "notes",
-    "of",
-    "opacity",
-    "or",
-    "order",
-    "padding",
-    "predicate",
-    "rank",
-    "rgb",
-    "rgba",
-    "shape",
-    "size",
-    "sizing",
-    "specification",
-    "style",
-    "summary",
-    "tag",
-    "tail",
-    "technology",
-    "this",
-    "title",
-    "true",
-    "variant",
-    "view",
-    "views",
-    "where",
-    "with",
-];
+/// Each lower case word of the grammar of LikeC4 1.62.0 (its bundle), and the names that
+/// its validator refuses (`this it self super likec4lib global`). The gated test makes
+/// each one the name of a directory, so a word that the list of the code lacks fails it.
+const WORDS: &str = "actor add agent alt amber and any api app as auto autolayout blue border bottom bottomtop break browser bucket catch center color component container crow cylinder dark dashed database db default deployment deploymentnode description descriptionfile diagram diamond diff document dot dotted dynamic dynamicpredicategroup element element_kind else end exclude extend extends external false finally fixed folder from gap global gray green group head height horizontal icon iconcolor iconposition icons iconsize if import in include includeancestors indigo inherited instance instanceof is it kind large left leftright lg light likec4lib line linecolor link loop max md medium metadata min mixed mobile mode model multiple muted navigateto node none normal not notation notes null odiamond odot of only onormal opacity open opt or order ortho padding par parallel per person predicate predicategroup primary queue rank rectangle red relation relations relationship relationships remove rgb rgba right rightleft routing same secondary sequence service shape shop sink size sizing sky slate sm small solid source specification spline start storage style stylegroup summary system tag tags tail target technology text textsize this this it self super likec4lib global title top topbottom true try user variant vee vertical view views web when where width with workeradd xl xlarge xs xsmall";
 
 #[test]
 fn rule_4_a_reserved_word_and_a_duplicate_get_another_id() {
@@ -579,7 +526,11 @@ services:
         ("jobs/x", "x\n"),
     ]);
     let d = t.draft();
-    let comments: Vec<&str> = d.lines().filter(|l| l.starts_with("// shop.")).collect();
+    let comments: Vec<&str> = d
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("// shop."))
+        .collect();
     let note = |a: &str, b: &str| format!("// shop.{a} -> shop.{b} 'depends_on in {COMPOSE}'");
     let mut want = vec![
         note("backend", "cache"),
@@ -619,7 +570,11 @@ fn rule_5_a_package_dependency_on_the_name_of_another_candidate_gives_a_comment(
         ),
     ]);
     let d = t.draft();
-    let got: Vec<&str> = d.lines().filter(|l| l.starts_with("// shop.")).collect();
+    let got: Vec<&str> = d
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("// shop."))
+        .collect();
     assert_eq!(
         got,
         [
@@ -651,7 +606,11 @@ fn rule_5_a_cargo_path_dependency_on_another_candidate_gives_a_comment() {
         ),
     ]);
     let d = t.draft();
-    let got: Vec<&str> = d.lines().filter(|l| l.starts_with("// shop.")).collect();
+    let got: Vec<&str> = d
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("// shop."))
+        .collect();
     assert_eq!(
         got,
         [
@@ -681,7 +640,10 @@ fn rule_5_no_other_source_gives_a_relation_and_the_draft_draws_none() {
     ]);
     let d = t.draft();
     assert!(!d.contains("->"), "{d}");
-    assert!(!d.lines().any(|l| l.starts_with("// shop.")), "{d}");
+    assert!(
+        !d.lines().any(|l| l.trim_start().starts_with("// shop.")),
+        "{d}"
+    );
     // The same holds for a tree with relations: no line outside a comment has an arrow.
     let t = tree(&[(
         COMPOSE,
@@ -690,7 +652,7 @@ fn rule_5_no_other_source_gives_a_relation_and_the_draft_draws_none() {
     let d = t.draft();
     assert!(d.contains("// shop.a -> shop.b"), "{d}");
     for line in d.lines().filter(|l| l.contains("->")) {
-        assert!(line.starts_with("//"), "{line}");
+        assert!(line.trim_start().starts_with("//"), "{line}");
     }
 }
 
@@ -705,7 +667,10 @@ fn rule_5_a_dependency_of_a_nested_candidate_is_no_relation_of_an_element() {
         ("ui/package.json", "{\"name\": \"ui\"}\n"),
     ]);
     let d = t.draft();
-    assert!(!d.lines().any(|l| l.starts_with("// shop.")), "{d}");
+    assert!(
+        !d.lines().any(|l| l.trim_start().starts_with("// shop.")),
+        "{d}"
+    );
 }
 
 #[test]
@@ -823,6 +788,67 @@ fn rule_6_a_link_in_the_path_and_a_path_outside_the_repository_are_refused() {
 }
 
 #[test]
+fn rule_6_a_model_folder_inside_git_is_refused_with_exit_code_3() {
+    for model in [".git", ".git/x"] {
+        let t = tree_with(&PARTS, &format!("[system]\nmodel = \"{model}\"\n"));
+        let before = snapshot(&t.repo.dir);
+        let (code, out, err) = t.repo.run(&["adopt", "--system", "--write"]);
+        assert_eq!(code, 3, "{model}: {out}{err}");
+        assert!(err.contains(".git"), "{err}");
+        assert_eq!(snapshot(&t.repo.dir), before);
+        assert!(!t.repo.dir.join(".git/model.c4").exists());
+    }
+}
+
+#[test]
+fn rule_4_a_character_that_is_not_an_ascii_letter_or_digit_ends_a_word_of_the_id() {
+    let dirs = ["éa", "aé", "日本", "a.b..c", "a é b", "a-b"];
+    let files: Vec<(String, &str)> = dirs
+        .iter()
+        .map(|d| (format!("{d}/go.mod"), "x\n"))
+        .collect();
+    let refs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let d = tree(&refs).draft();
+    let mut got = ids(&d);
+    got.sort();
+    // `éa` and `aé` both give `a`, and `a-b` and `a é b` both give `a_b`.
+    assert_eq!(got, ["a", "a_2", "a_b", "a_b_2", "a_b_c", "app"], "{d}");
+}
+
+#[test]
+fn rule_5_a_comment_at_the_end_of_a_path_line_of_a_cargo_file_is_no_part_of_the_path() {
+    let t = tree(&[
+        (
+            "cli/Cargo.toml",
+            "[dependencies]\ncore = { path = \"../core\" } # shared\nutil = { path = \"../util\" }\n# old = { path = \"../old\" }\n",
+        ),
+        ("core/Cargo.toml", "[package]\n"),
+        ("util/Cargo.toml", "[package]\n"),
+        ("old/Cargo.toml", "[package]\n"),
+    ]);
+    let d = t.draft();
+    let got: Vec<&str> = d
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("// shop."))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "// shop.cli -> shop.core 'path dependency in cli/Cargo.toml'",
+            "// shop.cli -> shop.util 'path dependency in cli/Cargo.toml'",
+        ],
+        "{d}"
+    );
+}
+
+#[test]
+fn rule_2_an_image_with_no_value_gives_no_candidate() {
+    let compose = "services:\n  a:\n    image:\n  b:\n    image: null\n  c:\n    image: ~\n  d:\n    image: x\n";
+    assert_eq!(ids(&tree(&[(COMPOSE, compose)]).draft()), ["d"]);
+}
+
+#[test]
 fn rule_7_json_has_the_keys_model_draft_written_and_candidates() {
     let t = tree(&PARTS);
     let (code, out, err) = t.repo.run(&["adopt", "--system", "--json"]);
@@ -910,7 +936,7 @@ fn layouts() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
 
 /// Writes the draft, builds the model with the real LikeC4, and checks the export:
 /// each container is an element with its `paths`, and the view `containers` shows it.
-fn real_check(real: &str, name: &str, folder: &str, files: &[(&str, &str)]) {
+fn real_check(real: &str, name: &str, folder: &str, files: &[(&str, &str)]) -> usize {
     let t = tree_in(folder, files, "");
     let (code, out, err) = t.repo.run(&["adopt", "--system", "--write"]);
     assert_eq!(code, 0, "{name}: {out}{err}");
@@ -964,6 +990,37 @@ fn real_check(real: &str, name: &str, folder: &str, files: &[(&str, &str)]) {
             "{name}: {id} not in the view"
         );
     }
+    // Remove the `//` of each relation line, as the draft says: the source stays valid,
+    // and each relation is in the export.
+    let prefix = format!("// {system}.");
+    let mut relations = Vec::new();
+    let text: String = draft
+        .lines()
+        .map(|l| match l.trim_start().strip_prefix("// ") {
+            Some(r) if l.trim_start().starts_with(&prefix) => {
+                relations.push(r.split(' ').collect::<Vec<_>>());
+                format!("    {r}\n")
+            }
+            _ => format!("{l}\n"),
+        })
+        .collect();
+    t.repo.write("docs/system/model.c4", &text);
+    let (code, out, err) = t
+        .repo
+        .run_env(&["system", "build"], &[("SPEC_DNA_LIKEC4", real)], &[]);
+    assert_eq!(code, 0, "{name}: {out}{err}");
+    let export: String = t
+        .repo
+        .read(".spec-dna/system.json")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    for r in &relations {
+        let (from, to) = (r[0], r[2]);
+        let want = format!("\"source\":{{\"model\":\"{from}\"}},\"target\":{{\"model\":\"{to}\"}}");
+        assert!(export.contains(&want), "{name}: {from} -> {to}");
+    }
+    relations.len()
 }
 
 /// The draft of 3 layouts, of a tree with no candidate, of each reserved word as the name
@@ -976,11 +1033,13 @@ fn rule_8_the_real_likec4_reads_the_draft_of_3_layouts_and_of_each_reserved_word
         return;
     };
     let real = real.to_str().unwrap();
+    let mut relations = 0;
     for (name, files) in layouts() {
-        real_check(real, name, "shop", &files);
+        relations += real_check(real, name, "shop", &files);
     }
-    let words: Vec<(String, &str)> = RESERVED
-        .iter()
+    assert!(relations >= 2, "the layouts give {relations} relations");
+    let words: Vec<(String, &str)> = WORDS
+        .split(' ')
         .map(|w| (format!("{w}/go.mod"), "x\n"))
         .chain(
             [

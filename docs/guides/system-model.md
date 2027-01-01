@@ -89,7 +89,7 @@ spec-dna adopt --system
 ```text
 // Draft of the system model. `spec-dna adopt --system` wrote it.
 // A person must edit it: check each title, each path and each description.
-// The draft draws no relation. Comments after the model list what the command found.
+// The draft draws no relation. Comments in the model list what the command found.
 
 specification {
     element system
@@ -116,11 +116,11 @@ model {
         // image: postgres:16
         database = container 'database'
     }
-}
 
-// Relations that the command found. Remove the `//` of a line that is true:
-// shop.api -> shop.database 'depends_on in compose.yaml'
-// shop.web -> shop.api 'depends_on in compose.yaml'
+    // Relations that the command found. Remove the `//` of a line that is true:
+    // shop.api -> shop.database 'depends_on in compose.yaml'
+    // shop.web -> shop.api 'depends_on in compose.yaml'
+}
 
 views {
     view index {
@@ -134,11 +134,11 @@ views {
 
 ### Read it
 
-The command finds the parts and not their meaning. Each container has the name of its directory as its title, and it has no description. A part that the command does not find is missing, and a directory that is not a part can be there. The draft draws no relation. The comment lines after the model show the relations that the command found in a `depends_on` of the compose file, in the dependencies between the `package.json` files, and in the `path` dependencies of the `Cargo.toml` files. Each one is a guess for you to confirm. A relation of another source, such as a `go.mod`, is not there.
+The command finds the parts and not their meaning. Each container has the name of its directory as its title, and it has no description. A part that the command does not find is missing, and a directory that is not a part can be there. The draft draws no relation. The comment lines in the block `model` show the relations that the command found in a `depends_on` of the compose file, in the dependencies between the `package.json` files, and in the `path` dependencies of the `Cargo.toml` files. Each one is a guess for you to confirm. A relation of another source, such as a `go.mod`, is not there.
 
 ### Write it
 
-The option `--write` writes the draft to `docs/system/model.c4`, or to `model.c4` in `[system] model`. It stops with exit code 1 and changes no file if that folder has a `.c4` or `.likec4` source already, or if `model.c4` exists. It never replaces a file. Edit the file. Remove the `//` of each relation that is true, and add a description to each element.
+The option `--write` writes the draft to `docs/system/model.c4`, or to `model.c4` in `[system] model`. It stops with exit code 1 and changes no file if that folder has a `.c4` or `.likec4` source already, or if `model.c4` exists. It never replaces a file. Edit the file. Remove the `//` of each relation that is true: the line is then a relation of the model. Add a description to each element.
 
 ```sh
 spec-dna adopt --system --write

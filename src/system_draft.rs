@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MANIFESTS: &str = "package.json Cargo.toml go.mod pyproject.toml pom.xml build.gradle build.gradle.kts composer.json Gemfile Dockerfile";
 const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compose.yml";
-/// The words that LikeC4 1.62.0 refuses as an id (`likec4 validate` on each word of its
-/// grammar). An id has lower case letters only, so no word with a capital is here.
-const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba shape size sizing specification style summary tag tail technology this title true variant view views where with";
-const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments after the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
+/// The lower case words that LikeC4 1.62.0 refuses as an id: its keywords, and the names
+/// `this it self super likec4lib global` of its validator. The gated test keeps it true.
+const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba self shape size sizing specification style summary super tag tail technology this title true variant view views where with";
+const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments in the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
 
 /// A container. `dir` is `None` for a service that has an image and no build.
 #[derive(Default)]
@@ -95,7 +95,10 @@ fn compose(text: &str) -> Vec<Service> {
         for p in props {
             let (key, v) = kv(p);
             match key {
-                "image" if !v.starts_with(['*', '&', '|', '>', '{', '[', '!']) => {
+                "image"
+                    if !["", "null", "~"].contains(&v)
+                        && !v.starts_with(['*', '&', '|', '>', '{', '[', '!']) =>
+                {
                     svc.image = Some(v.chars().filter(|c| !c.is_control()).collect());
                 }
                 "build" => {
@@ -117,10 +120,12 @@ fn compose(text: &str) -> Vec<Service> {
     out
 }
 
-/// The `path = "<dir>"` values in the tables of dependencies of a `Cargo.toml`.
 fn cargo_paths(text: &str) -> Vec<String> {
     let (mut on, mut out) = (false, Vec::new());
-    for t in text.lines().map(str::trim).filter(|t| !t.starts_with('#')) {
+    for t in text
+        .lines()
+        .map(|t| t.split('#').next().unwrap_or("").trim())
+    {
         if t.starts_with('[') {
             on = t.contains("dependencies");
         } else if on {
@@ -148,7 +153,6 @@ fn join(base: &str, rel: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// An id has lower case ASCII letters, digits and `_`, starts with a letter, and is no reserved word.
 fn make_id(name: &str) -> String {
     let flat = name
         .to_ascii_lowercase()
@@ -324,12 +328,13 @@ fn draft(repo: &Repo, files: &[String]) -> (String, String) {
             ),
         };
     }
-    t += if empty { "}\n" } else { "    }\n}\n" };
+    t += if empty { "" } else { "    }\n" };
     if !rels.is_empty() {
-        t += "\n// Relations that the command found. Remove the `//` of a line that is true:\n";
+        t += "\n    // Relations that the command found. Remove the `//` of a line that is true:\n";
         rels.iter()
-            .for_each(|(f, to, why)| t += &format!("// {sys}.{f} -> {sys}.{to} '{why}'\n"));
+            .for_each(|(f, to, why)| t += &format!("    // {sys}.{f} -> {sys}.{to} '{why}'\n"));
     }
+    t += "}\n";
     if !nested.is_empty() {
         t += "\n// Directories inside another candidate. The element of the outer directory owns them:\n";
         nested.iter().for_each(|n| t += &format!("// {n}\n"));
@@ -356,6 +361,11 @@ pub fn run(repo: &Repo, cfg: &Config, write: bool, json: bool) -> Result<u8, Fat
     let (text, candidates) = draft(repo, &files);
     let target = format!("{model}/model.c4");
     if write {
+        if model == ".git" || model.starts_with(".git/") {
+            return Err(Fatal::Config(format!(
+                "`system.model`: `{model}` is inside `.git`"
+            )));
+        }
         crate::mv::refuse_links(repo, "adopt --system", [target.as_str()])?;
         let listed = ls(&[format!(":(literal){model}")])?;
         let is_source = |p: &&String| (p.ends_with(".c4") || p.ends_with(".likec4")) && present(p);
