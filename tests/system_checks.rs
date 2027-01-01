@@ -1027,3 +1027,281 @@ fn rule_10_a_run_is_the_same_each_time() {
         assert_eq!(t.check(&["--all"]), first);
     }
 }
+
+// Change `system-unowned` (ADR 0064, section 4).
+
+/// A tree with the table `[system]`, the extra text `extra` (for example the
+/// table `[evals]`) and the committed files `files`, with a fresh export. The
+/// model owns none of the files.
+fn with_files(extra: &str, files: &[&str]) -> Tree {
+    let table = format!("{TABLE}{extra}");
+    let t = bare("standard", &table, &model());
+    for p in files {
+        t.repo.write(p, "x\n");
+    }
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    t
+}
+
+/// The top directories that the findings of SD653 name, in the order of the output.
+fn tops(t: &Tree) -> Vec<String> {
+    t.lines_of("SD653")
+        .iter()
+        .map(|l| match l.split_once(" code file") {
+            Some((_, rest)) if rest.contains("at the root of the repository") => ".".to_string(),
+            Some((_, rest)) => rest.split('`').nth(1).unwrap_or("?").to_string(),
+            None => "?".to_string(),
+        })
+        .collect()
+}
+
+const EVALS: &str = "\n[evals]\ndir = \"evals\"\n";
+
+#[test]
+fn rule_1_the_folder_of_the_evals_is_no_code_with_the_table_evals() {
+    let t = with_files(
+        EVALS,
+        &[
+            "evals/x.py",
+            "evals/check.sh",
+            "evals/deep/y.go",
+            "other/x.py",
+        ],
+    );
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 code file in `other`: `other/x.py`;"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_1_with_no_table_evals_the_folder_evals_is_a_folder_like_any_other() {
+    let t = with_files("", &["evals/x.py", "evals/check.sh", "other/x.py"]);
+    assert_eq!(tops(&t), ["evals", "other"], "{:?}", t.lines_of("SD653"));
+    let lines = t.lines_of("SD653");
+    assert!(lines[0].contains("2 code files in `evals`"), "{lines:?}");
+}
+
+#[test]
+fn rule_1_the_prefix_is_a_folder_boundary_from_the_root() {
+    let t = with_files(
+        EVALS,
+        &[
+            "evals2/x.py",
+            "evals.py",
+            "evalsx/y.go",
+            "lib/evals/z.rs",
+            "evals/skipped.py",
+        ],
+    );
+    let lines = t.lines_of("SD653");
+    assert_eq!(tops(&t), [".", "evals2", "evalsx", "lib"], "{lines:?}");
+    assert!(lines.iter().all(|l| !l.contains("skipped")), "{lines:?}");
+}
+
+#[test]
+fn rule_1_the_key_dir_names_the_folder_and_the_default_is_no_other_folder() {
+    for dir in ["gen", "./gen/", "gen/out"] {
+        let extra = format!("\n[evals]\ndir = \"{dir}\"\n");
+        let t = with_files(
+            &extra,
+            &["gen/out/a.py", "gen/b.py", "evals/c.py", "other/d.py"],
+        );
+        let lines = t.lines_of("SD653");
+        let want: &[&str] = if dir == "gen/out" {
+            &["evals", "gen", "other"]
+        } else {
+            &["evals", "other"]
+        };
+        assert_eq!(tops(&t), want, "{dir}: {lines:?}");
+        assert!(
+            lines.iter().all(|l| !l.contains("a.py")),
+            "{dir}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn rule_1_the_globs_of_ignore_still_apply_with_the_table_evals() {
+    let extra = format!("ignore = [\"vendor\", \"lib/*.go\"]\n{EVALS}");
+    let t = with_files(
+        &extra,
+        &[
+            "evals/a.py",
+            "vendor/b.py",
+            "lib/c.go",
+            "lib/d.rs",
+            "src/e.py",
+        ],
+    );
+    let lines = t.lines_of("SD653");
+    assert_eq!(tops(&t), ["lib", "src"], "{lines:?}");
+    assert!(
+        lines[0].contains("`lib/d.rs`") && !lines[0].contains("c.go"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_1_a_file_that_the_model_owns_and_a_file_of_the_evals_give_no_finding() {
+    let t = with_files(EVALS, &["evals/check.sh", "src/api/new.rs"]);
+    assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
+}
+
+#[test]
+fn rule_1_the_table_evals_changes_nothing_else_in_the_system_codes() {
+    // SD654 and SD655 read each tracked file, so the folder of the evals still counts there.
+    let els = [
+        el("a", Some("[\"evals\"]")),
+        el("b", Some("[\"evals\"]")),
+        el("c", Some("[\"evals/none/**\"]")),
+        el("d", Some("[\"src\", \"tools\", \"build.rs\"]")),
+    ];
+    let table = format!("{TABLE}{EVALS}");
+    let t = bare("standard", &table, &body(&els));
+    t.repo.write("evals/x.py", "x\n");
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    assert_eq!(t.codes(), ["SD654", "SD655"], "{:?}", t.lines(&[]));
+}
+
+/// The text of the fix of a code in the output of `check`.
+fn fix_of(out: &str, code: &str) -> String {
+    let mark = format!("{code} fix: ");
+    out.lines()
+        .find_map(|l| l.strip_prefix(&mark))
+        .unwrap_or_else(|| panic!("{code} fix in {out}"))
+        .to_string()
+}
+
+#[test]
+fn rule_2_the_fix_text_of_sd652_names_causes_that_a_run_shows() {
+    let t = std_tree();
+    // A folder in place of the export: the message names the cause.
+    std::fs::remove_file(t.export_path()).unwrap();
+    std::fs::create_dir(t.export_path()).unwrap();
+    let (_, out) = t.check(&[]);
+    assert!(out.contains("it cannot be read: "), "{out}");
+    let fix = fix_of(&out, "SD652");
+    assert!(!fix.contains("regular file"), "{fix}");
+    assert!(!out.contains("regular file"), "{out}");
+    // Each cause that a run shows is in the text: the files that cannot be read,
+    // the limit of 64 MiB, the stamp, the JSON, the object and the element.
+    for cause in [
+        "cannot be read",
+        "remove that path first",
+        "64 MiB",
+        "stamp",
+        "not valid JSON",
+        "`elements`",
+        "`id`",
+        "`kind`",
+        "spec-dna system build",
+    ] {
+        assert!(fix.contains(cause), "{cause}: {fix}");
+    }
+    // The export above the limit: the message and the fix text say the same.
+    std::fs::remove_dir(t.export_path()).unwrap();
+    std::fs::write(t.export_path(), vec![b' '; (64 << 20) + 1]).unwrap();
+    let (_, out) = t.check(&[]);
+    assert!(out.contains("it is above 64 MiB"), "{out}");
+    assert!(fix_of(&out, "SD652").contains("above 64 MiB"), "{out}");
+}
+
+#[test]
+fn rule_2_the_fix_text_of_sd652_is_the_same_in_the_json() {
+    let t = std_tree();
+    t.repo.write(".spec-dna/system.json.stamp", "bad\n");
+    let (_, out) = t.check(&[]);
+    let fix = fix_of(&out, "SD652");
+    let (_, json) = t.check(&["--json"]);
+    assert!(json.contains("\"fix\":\""), "{json}");
+    assert!(!json.contains("regular file"), "{json}");
+    assert!(fix.ends_with("run `spec-dna system build`."), "{fix}");
+}
+
+/// The strings in the code spans of one line of a page.
+fn spans(line: &str) -> Vec<String> {
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The extensions that `docs/diagnostics.md` lists for SD653.
+fn page_extensions() -> Vec<String> {
+    let page = include_str!("../docs/diagnostics.md");
+    let line = page
+        .lines()
+        .find(|l| l.starts_with("- The extensions of a code file"))
+        .expect("the line of the extensions on the page");
+    spans(line)
+}
+
+/// The extensions in the constant `CODE_EXTENSIONS` of the source.
+fn source_extensions() -> Vec<String> {
+    let src = include_str!("../src/system_check.rs");
+    let from = src.find("const CODE_EXTENSIONS").unwrap();
+    let list = &src[from..from + src[from..].find("];").unwrap()];
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn rule_3_the_page_lists_the_extensions_of_the_source() {
+    let (mut page, mut source) = (page_extensions(), source_extensions());
+    assert!(page.len() > 30, "{page:?}");
+    page.sort();
+    source.sort();
+    assert_eq!(page, source);
+}
+
+#[test]
+fn rule_3_each_extension_of_the_page_counts_and_another_does_not() {
+    let page = page_extensions();
+    let mut files: Vec<String> = page
+        .iter()
+        .enumerate()
+        .map(|(n, e)| format!("lib/f{n}.{e}"))
+        .collect();
+    let other = "txt md json toml yaml yml html css xml lock cfg ini pyc rst r jl pl m mm";
+    files.extend(other.split(' ').map(|e| format!("rest/f.{e}")));
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    let t = with_files("", &names);
+    assert_eq!(tops(&t), ["lib"], "{:?}", t.lines_of("SD653"));
+    let lines = t.lines_of("SD653");
+    assert!(
+        lines[0].contains(&format!("{} code files in `lib`", page.len())),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_3_the_names_that_the_page_describes_count_as_it_says() {
+    let t = with_files(
+        "",
+        &[
+            "main.go",
+            "lib/.sh",
+            "lib/Makefile",
+            "lib/README",
+            "lib/a.rs.bak",
+            "lib/a.",
+            "lib/x.rs/README",
+            "hidden/.hidden.rs",
+        ],
+    );
+    let lines = t.lines_of("SD653");
+    assert_eq!(tops(&t), [".", "hidden"], "{lines:?}");
+    assert!(lines[0].contains("`main.go`"), "{lines:?}");
+    assert!(lines[1].contains("`hidden/.hidden.rs`"), "{lines:?}");
+}

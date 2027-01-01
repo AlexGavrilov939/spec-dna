@@ -1,0 +1,73 @@
+format = 2
+change = "system-unowned"
+scope = ["CHANGELOG.md", "docs/diagnostics.md", "docs/guides/system-model.md"]
+paths = ["src/diag.rs", "src/system_check.rs", "tests/system_checks.rs"]
+tree = "f3ea9d2089962337"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "c8bc2497f28b84d4"
+session = "86135ff4-e019-461f-b535-fbd002d9a1fe"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test system_checks` gives 59 passed and 0 failed. `cargo test --test reference` gives 3 passed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, rule 1: a tree of `init` with the answers strict and evals skeleton, plus the table `[system]`. 0.12.0 reports `evals/check.sh`. This build reports only `main.go` in the group `.`."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, other values of `[evals] dir`: `evals/`, `./evals`, `././evals//`, ` evals `, no key `dir`, `evals/a`, `x`, `lib/evals`, `EVALS`, `eva*`, `evals.py`, `evals/check.sh`, `docs`. Only the files below the named folder drop out. `evals2/x.py`, `evals.py` and `lib/evals/z.rs` still count. No run stops with a crash."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1, bad values: `evals/../x`, `/evals`, `.`, an empty text, `evals//a`, `..` and `.spec-dna` give exit code 3 and a message that names `evals.dir`. A file named `evals`, a `dir` that names a file, and a tracked symbolic link `evals` hide no code file."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: 21 states of the export or the stamp (folder, loop of links, no permission, above 64 MiB, exactly 64 MiB, not UTF-8, bad JSON, no `elements`, no `id`, no `kind`, bad stamp, link, dangling link, link to a folder). Each cause in the fix text gives SD652. The lines of the findings are equal to those of 0.12.0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2, the advice to remove the path first: with a folder, a loop or a file with no permission, `system build` leaves the SD652. After the path is removed, `system build` exits with 0 and the finding is gone. A file above 64 MiB needs no removal, as the text says."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: an oracle with its own list of extensions and its own rules for names, `ignore` and the folder of the evals gives the same groups, counts and first 3 paths as `check` in each random tree."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: the real LikeC4 1.62.0 validates and exports the first example. The view `index` has `shop`. The view `containers` has `shop`, `shop.api`, `shop.db` and the edge from `shop.api` to `shop.db`. The hash of the sources is the one of the page. `adopt --system` writes the same 2 views."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof, rule 5: 400 random trees, 12 commands each (`check`, `status`, `show`, `context`, `stats`, `next`), 4800 runs against 0.12.0, with stdout, stderr and the exit code. 4496 runs are equal, with the SD651 fix text of change 1 masked. 304 differ only by the SD652 fix text or the SD653 files of the evals. 0 other differences."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/system-unowned/spec.md"
+text = "text: rule 3 says that a file at the root counts as no code. A run gives SD653 in the group `.` for `main.go`, as in 0.12.0. `docs/diagnostics.md` describes the behaviour correctly. `finish` deletes this spec."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 282
+text = "The row of `system.ignore` does not say that SD653 also skips the folder `[evals] dir`. The row is not false, and the file is outside `Files` of the plan. `docs/diagnostics.md` has the rule."

@@ -15,6 +15,15 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 - The script `scripts/system-draft-check.sh` and its step in the job Self-check: it writes the draft of a tree of 3 parts and builds it with the real LikeC4.
 - The section "Start with a draft" in the guide of the system model. The example "A first model" points to it, and the limits of the page say that `adopt --system` writes a draft and that `init` does not.
 
+### Changed
+
+- The fix text of SD652 names the causes that a run shows: the export or the stamp is not UTF-8 text or not valid JSON, has a bad form, cannot be read (for example it is a folder, a loop of symbolic links or a file with no permission to read; the text says to remove it first), or is above 64 MiB. It no longer says that a file is not a regular file.
+- The page of the diagnostics lists the extensions that SD653 counts as code and the files that it does not count. The first example of the guide of the system model has the views `index` and `containers of shop`, as `adopt --system` writes them.
+
+### Fixed
+
+- SD653 does not report the files of the folder `[evals] dir` (for example `evals/check.sh` of the starter evals) when `spec-dna.toml` has the table `[evals]`. With no table `[evals]`, the folder `evals` counts as each other folder.
+
 ## [0.12.0] - 2026-12-31
 
 0.12.0 lets a project keep its architecture as a LikeC4 model. `spec-dna system build` exports the model, `check` reads the export (SD651 to SD655), `context` names the element of a code file, `init --reconfigure` adds the model folder to `watch-paths`, and the agent skill gets one paragraph. It adds 1 table, 1 command and 5 diagnostics, and corrects 3 sentences of 0.11.0. [Full notes](docs/releases/0.12.0.md).
