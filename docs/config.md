@@ -92,8 +92,9 @@ min-free-mib = 2048
 [system]                        # optional: the system model as a LikeC4 export (see "The table `system`")
 model = "docs/system"           # the folder of the LikeC4 sources (default "docs/system")
 likec4 = "1.62.0"               # the pinned version of LikeC4 (no default)
-export = ".spec-dna/system.json"  # the JSON export; git must not track it (default)
+export = ".spec-dna/system.json"  # the JSON export; git does not track it (default)
 ignore = []                     # globs of the code that the checks skip (default [])
+tracked = false                 # true: git tracks the export and its stamp (default false)
 
 [[roots]]                       # required: one table per document root
 path = "docs"
@@ -851,6 +852,7 @@ model = "docs/system"
 likec4 = "1.62.0"
 export = ".spec-dna/system.json"
 ignore = []
+tracked = false
 ```
 
 The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). The table is optional: with no table, a tree behaves as before, and `spec-dna system build` stops with exit code 3. The command `spec-dna system build` validates the model with the pinned LikeC4, and writes the JSON export and its stamp. [commands.md](commands.md#system-build) gives the command.
@@ -860,9 +862,10 @@ The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-sy
 - `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
 - With the table, `check` reads the export and its stamp (SD651 and SD652), and compares the code files with the `paths` of the elements (SD653 to SD655). [diagnostics.md](diagnostics.md#the-system-model-sd651-to-sd655) gives the rules. Without `likec4`, `check` does not compare the version of the stamp. A tree with no table gives none of these codes.
 - With the table, `context` names the element that owns a code path ([commands.md](commands.md#the-system-model-of-a-source-file)), and the adapter skill ends with 1 sentence that names `model` ([agents.md](agents.md#instruction-files)). `init --reconfigure` makes `[change] watch-paths` hold a glob of the model folder, in `standard` and `strict` with a policy other than `none`. `init` with no `--reconfigure`, and `upgrade`, never add this glob to `spec-dna.toml`.
-- Git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` warns if git does not ignore them, and it never edits `.gitignore`.
+- `tracked` is a boolean. Another type is an error (exit code 3). The default is `false`: git does not track the export or the stamp. Add the line `/.spec-dna/system.json*` to `.gitignore`. `system build` refuses to replace a file that git tracks, and it warns if git does not ignore them. It never edits `.gitignore`.
+- With `tracked = true`, git tracks the export and the stamp. `system build` replaces them although git tracks them, and it does not warn that git does not ignore them. It warns on the standard error if git ignores one of them, because a clone then has no such file. The exit code stays 0. `check` reads the files of any clone and starts no program, so a clone with no Node has no SD651. `system build --check` proves that the export is true ([commands.md](commands.md#system-build)). `init --reconfigure` keeps the key. The guide gives the set-up of CI ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
 - An unknown key or a value of the wrong type is an error (exit code 3).
-- `export` is not a file that git tracks, and it is not inside `.git`: both are errors (exit code 3). The check compares the names as written. On a file system that ignores letter case, `.GIT` and a path with other letters than the tracked file pass the check, so write the names with the case that the file system shows. The same holds for `model`: a path with other letters than the folder builds, and the hash then covers no source.
+- `export` is not inside `.git`, and, with `tracked` absent or `false`, it is not a file that git tracks: both are errors (exit code 3). The check compares the names as written. On a file system that ignores letter case, `.GIT` and a path with other letters than the tracked file pass the check, so write the names with the case that the file system shows. The same holds for `model`: a path with other letters than the folder builds, and the hash then covers no source.
 - A binary of 0.11.0 or older stops with exit code 3 on a tree that has the table `[system]`, with the message ``unknown key `system` ``. `check`, `status`, `show`, `context` and `evidence stamp` do so. Pin 0.12.0 before you add the table.
 
 ## The table `harness`
