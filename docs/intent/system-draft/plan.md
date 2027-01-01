@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A first draft of the system model: adopt --system: plan
 
