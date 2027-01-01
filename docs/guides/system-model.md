@@ -125,7 +125,7 @@ Run `spec-dna system build`, and commit `.spec-dna/system.json` and `.spec-dna/s
 Then 2 CI jobs are possible:
 
 - `spec-dna check` reads the export of the clone. It starts no program and needs no Node, so the clone has no SD651.
-- `spec-dna system build --check` needs Node. It runs LikeC4 into a temporary file and compares the elements and the relations with the committed export. It exits with 0 if they are equal, and with 1 and the first difference if not. It proves that the elements and the relations (source, target and title) of the export are those of LikeC4, also if a person edited the export and made its stamp again. It compares no relation kind, no technology and no view. `check` alone cannot prove this.
+- `spec-dna system build --check` needs Node. It runs LikeC4 into a temporary file and compares the elements and the relations with the committed export. It exits with 0 if they are equal, and with 1 and the first difference if not. It proves that the elements and the relations (source, target and title) of the export are those of LikeC4, also if a person edited the export and made its stamp again. It compares no relation kind, no technology of a relation and no view. `check` alone cannot prove this.
 
 ```yaml
 - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

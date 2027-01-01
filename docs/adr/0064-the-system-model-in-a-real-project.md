@@ -45,7 +45,7 @@ With `tracked = true`:
 2. It runs `likec4 validate` and `likec4 export json` as `system build` does. It writes the export of LikeC4 to a temporary file in the folder of the export, and removes the file at the end.
 3. It compares the part of the 2 exports that spec-dna reads: the elements with all their fields, and the relations as the sorted triples of source, target and title. The ids of the relations, the views and the other parts are not compared, because the ids are not stable across folders and spec-dna reads no view.
 
-If no difference is found, it exits with 0. `--check` needs Node, as `system build` does. `check` says if the export is fresh, and `--check` says if the export is true. CI runs both.
+If no difference is found, it exits with 0. `--check` needs Node, as `system build` does. `check` says if the export is fresh, and `--check` says if the elements and the relations of the export are those of LikeC4. CI runs both.
 
 ### 2. The runner
 
@@ -85,7 +85,7 @@ The command writes the file only with `--write`, and only if the model folder ha
 
 ### Consequences
 
-- Good: a clone and a CI job with no Node can run `check` on the model. CI with Node can prove that the committed export is true.
+- Good: a clone and a CI job with no Node can run `check` on the model. CI with Node can prove that the elements and the relations of the committed export are those of LikeC4.
 - Good: a project that cannot use `npx` can run LikeC4 in a container.
 - Bad: an export in git changes in each pull request that edits a source, and the pull request must carry the new export.
 - Bad: the sources are hashed as bytes. A checkout that changes the line ends of the sources (`core.autocrlf`) gives SD651. The project must pin the line ends of the model folder in `.gitattributes`.

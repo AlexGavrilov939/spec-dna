@@ -531,7 +531,7 @@ The exit codes are:
 
 ### system build --check
 
-`system build --check` proves that the export on the disk is the export that LikeC4 gives now. It changes no file of the tree. It does these steps, and stops at the first that fails:
+`system build --check` proves that the elements and the relations (source, target and title) of the export on the disk are those that LikeC4 gives now. It changes no file of the tree. It does these steps, and stops at the first that fails:
 
 1. It stops with exit code 3 if `[system] likec4` is absent.
 2. It reads the export and the stamp as `check` does. If SD651 or SD652 would report them, it stops with exit code 1 and prints the cause of that diagnostic. It does this also when the profile turns these codes off.
