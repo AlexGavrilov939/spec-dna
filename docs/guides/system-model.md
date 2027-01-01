@@ -98,7 +98,7 @@ The note names the element with the deepest id that owns the file, its parent, a
 
 ## In CI
 
-The export is not in git, so CI makes it before `check`. The job needs Node 22.24.0 or later.
+By default the export is not in git, so CI makes it before `check`. To commit it, see [CI with a committed export](#ci-with-a-committed-export). The job needs Node 22.24.0 or later.
 
 ```yaml
 - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -109,6 +109,39 @@ The export is not in git, so CI makes it before `check`. The job needs Node 22.2
 ```
 
 Without the build step, SD651 warns. To make it an error, set `SD651 = "error"` in `[rules]`. This repository runs the build in its self-check job: see `.github/workflows/ci.yml` and its model in `docs/system`.
+
+## CI with a committed export
+
+A project can commit the export and its stamp. Set `tracked = true` in `[system]`:
+
+```toml
+[system]
+likec4 = "1.62.0"
+tracked = true
+```
+
+Run `spec-dna system build`, and commit `.spec-dna/system.json` and `.spec-dna/system.json.stamp` with the sources. Do not ignore them in `.gitignore`: `system build` warns if git ignores one of them, because a clone then has no such file. Each pull request that edits a source must carry the new export.
+
+Then 2 CI jobs are possible:
+
+- `spec-dna check` reads the export of the clone. It starts no program and needs no Node, so the clone has no SD651.
+- `spec-dna system build --check` needs Node. It runs LikeC4 into a temporary file and compares the elements and the relations with the committed export. It exits with 0 if they are equal, and with 1 and the first difference if not. It proves that the export is true, also if a person edited it and made its stamp again. `check` alone cannot prove this.
+
+```yaml
+- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+  with:
+    node-version: "22.24.0"
+- run: spec-dna system build --check
+- run: spec-dna check --base origin/main
+```
+
+`--check` does not compare the ids of the relations, because LikeC4 1.62.0 gives other ids for the same sources in another folder. It does not compare the views.
+
+The stamp holds the hash of the bytes of the sources. A checkout that changes the line ends of the sources (`core.autocrlf`) gives SD651. Pin the line ends of the model folder in `.gitattributes`:
+
+```text
+docs/system/** text eol=lf
+```
 
 ## The model and the document type `system`
 

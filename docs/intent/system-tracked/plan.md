@@ -21,7 +21,7 @@ status: approved
 - [x] t1: Write the tests of the key and of the option, with a fake LikeC4, and one test with the real LikeC4 1.62.0 in 2 folders. Files: `tests/system_tracked.rs`. Verify: `cargo test --test system_tracked` fails before t2.
 - [x] t2: Add the key `tracked` to the configuration, the schema and the page. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test --test system_tracked` passes for the tests of the key.
 - [x] t3: Add the tracked build and the option `--check`. Files: `src/system.rs`, `src/main.rs`. Verify: `cargo test --test system_tracked` passes.
-- [ ] t4: Write the section of the option, the section of CI, the lines of the changelog and the row of the owner. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
+- [x] t4: Write the section of the option, the section of CI, the lines of the changelog and the row of the owner. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
 - [ ] t5: Run the acceptance pass: `spec-dna next system-tracked` prints the prompt of `spec-dna accept system-tracked`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks

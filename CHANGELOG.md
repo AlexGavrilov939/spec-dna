@@ -4,6 +4,11 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+### Added
+
+- The key `[system] tracked` (default `false`). With `true`, `system build` replaces an export and a stamp that git tracks, and warns if git ignores one of them. A clone then has no SD651.
+- The option `spec-dna system build --check`. It runs LikeC4 into a temporary file, compares the elements and the relations with the export on disk, and exits with 1 and the first difference if they differ. It changes no file.
+
 ## [0.12.0] - 2026-12-31
 
 0.12.0 lets a project keep its architecture as a LikeC4 model. `spec-dna system build` exports the model, `check` reads the export (SD651 to SD655), `context` names the element of a code file, `init --reconfigure` adds the model folder to `watch-paths`, and the agent skill gets one paragraph. It adds 1 table, 1 command and 5 diagnostics, and corrects 3 sentences of 0.11.0. [Full notes](docs/releases/0.12.0.md).

@@ -485,6 +485,7 @@ Two warnings go to stderr. They do not stop the command, and the stamp is writte
 
 ```text
 spec-dna system build [--json]
+spec-dna system build --check [--json]
 ```
 
 `system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`.
@@ -492,7 +493,7 @@ spec-dna system build [--json]
 The command does these steps, and stops at the first that fails:
 
 1. It stops with exit code 3 if `[system] likec4` is absent.
-2. It stops with exit code 3 if git tracks the export or the stamp. It stops with exit code 1 if the export path, the stamp path or `[system] model` is a symbolic link, or goes through one.
+2. It stops with exit code 3 if git tracks the export or the stamp, unless `[system] tracked` is `true`. It stops with exit code 1 if the export path, the stamp path or `[system] model` is a symbolic link, or goes through one.
 3. It hashes the sources.
 4. It runs `likec4 validate <model>`. An exit code other than 0 stops the command with exit code 1. The export alone does not show a broken model.
 5. It runs `likec4 export json --skip-layout -o <temporary file> <model>`. The temporary file is in the folder of the export, and its name ends with `.json`, because LikeC4 adds that suffix to another name. The command removes it at the end.
@@ -518,13 +519,47 @@ export 9c1b7e0d4a113f2a
 
 The output is one line: the export, the number of elements, the stamp and the 3 values of the stamp. With `--json`, the output has `export` and `stamp` (the paths), `likec4`, `sources`, `export_hash` and `elements`. `elements` is the number of keys of the object `elements` of the export. The command stops with exit code 3 before it runs LikeC4 if git tracks the export or the stamp. It warns on the standard error if git does not ignore them. It never edits `.gitignore`.
 
+With `[system] tracked = true` ([config.md](config.md#the-table-system)), the command replaces an export and a stamp that git tracks. It does not warn that git does not ignore them. It warns on the standard error if git ignores one of them, because a clone then has no such file. The exit code stays 0.
+
 The exit codes are:
 
 - 0: built.
 - 1: a run of LikeC4 failed, the export is not valid, or a path is a link (nothing changed).
 - 2: usage (no `build`, or an unknown option).
-- 3: configuration (no `[system] likec4`, a bad value, an export that git tracks or that is inside `.git`, or a different pin).
+- 3: configuration (no `[system] likec4`, a bad value, an export that git tracks (with `tracked` absent or `false`) or that is inside `.git`, or a different pin).
 - 4: a file or git error, or a command that cannot start.
+
+### system build --check
+
+`system build --check` proves that the export on the disk is the export that LikeC4 gives now. It changes no file of the tree. It does these steps, and stops at the first that fails:
+
+1. It stops with exit code 3 if `[system] likec4` is absent.
+2. It reads the export and the stamp as `check` does. If SD651 or SD652 would report them, it stops with exit code 1 and prints the cause of that diagnostic. It does this also when the profile turns these codes off.
+3. It checks that the folder of the export takes a file. If not, it stops with exit code 4. Then it runs `likec4 validate <model>` and `likec4 export json --skip-layout -o <temporary file> <model>`, with the runner, the exit codes and the messages of `system build`. The temporary file is in the folder of the export. The command removes it at each end.
+4. It compares the 2 exports.
+
+The comparison reads the parts that spec-dna reads:
+
+- The elements, with all their fields. The order of the keys of an object does not count.
+- The relations, as the sorted triples of source, target and title.
+
+It does not compare the ids of the relations, the views, the project or any other part. LikeC4 1.62.0 gives other relation ids for the same sources in another folder. The first difference is, in this order: an element that only 1 export has (the first id in sorted order); an element with a field that differs (the first id, and the first field in sorted order); a count of relations that differs; the first relation triple that differs. The message names the element and the field, and it does not show a value. A title of a relation is cut to 80 characters.
+
+If there is no difference, the command prints 1 line on the standard output and exits with 0:
+
+```text
+.spec-dna/system.json is true: LikeC4 1.62.0 gives the same 2 elements and 1 relations
+```
+
+If there is a difference, the command prints 1 line on the standard error and exits with 1:
+
+```text
+spec-dna: system build --check: the element `shop.db` has another value of the field `title` in the export on disk and in the run of LikeC4; run `spec-dna system build`
+```
+
+With `--json`, the command prints 1 object on the standard output, and a difference also prints its line on the standard error. The keys are `ok`, `export`, `likec4`, `elements`, `relations` and `difference`. `elements` and `relations` are the counts of the export on the disk. They are `null` if step 2 stops the command. `difference` is a string, or `null` if `ok` is `true`. A stop of step 1 or step 3 (exit code 3, 4, or 1 for a failed run of LikeC4) prints no object. The exit codes are the codes of the command without `--json`.
+
+`--check` takes no other option than `--json` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` needs Node, as `system build` does. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
 
 ## context
 
