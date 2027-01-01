@@ -278,7 +278,7 @@ sonnet = "high"
 | `system` | table | none | The system model as a LikeC4 export. No table means no system model. See [The table `system`](#the-table-system). |
 | `system.model` | string | `docs/system` | The folder of the LikeC4 sources, relative to the repository root. The rules are those of `templates.dir`. |
 | `system.likec4` | string | none | The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has only letters, digits, `.`, `+` and `-`. Without it, `system build` stops with exit code 3. `init` writes no key. |
-| `system.export` | string | `.spec-dna/system.json` | The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. The rules of the path are those of `templates.dir`. Git must not track the export or the stamp. |
+| `system.export` | string | `.spec-dna/system.json` | The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. The rules of the path are those of `templates.dir`. With `tracked` absent or `false`, git must not track the export or the stamp. |
 | `system.ignore` | list of globs | `[]` | Globs from the repository root, in the form of `change.high-risk-paths`. SD653 skips each code file that a glob matches. A name of a folder matches each file below it. |
 | `conventions` | table | `{}` | For each type, pointers to the sections of project documents that state the conventions for documents of that type. See [Conventions](#conventions). |
 | `harness` | table | none | The agent harness. No table is the same as level `none`. See [The table `harness`](#the-table-harness). |

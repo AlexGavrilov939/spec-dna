@@ -23,7 +23,7 @@ status: draft
 - [x] t2: Add the key `tracked` to the configuration, the schema and the page. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test --test system_tracked` passes for the tests of the key.
 - [x] t3: Add the tracked build and the option `--check`. Files: `src/system.rs`, `src/main.rs`. Verify: `cargo test --test system_tracked` passes.
 - [x] t4: Write the section of the option, the section of CI, and the lines of the changelog. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
-- [ ] t5: Correct the fix text of SD651 and the row `system.export` of the table: a tracked export is allowed. Files: `src/diag.rs`, `docs/config.md`. Verify: `cargo test --test system_tracked` and `cargo test --test reference` pass.
+- [x] t5: Correct the fix text of SD651 and the row `system.export` of the table: a tracked export is allowed. Files: `src/diag.rs`, `docs/config.md`. Verify: `cargo test --test system_tracked` and `cargo test --test reference` pass.
 - [ ] t6: Run the acceptance pass: `spec-dna next system-tracked` prints the prompt of `spec-dna accept system-tracked`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
