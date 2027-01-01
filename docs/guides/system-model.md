@@ -115,7 +115,7 @@ here=$(pwd -P)
 exec docker run --rm \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$here:$here" -w "$here" \
-  node:24-alpine npx --yes likec4@1.62.0 "$@"
+  node:24-alpine npx --yes --force likec4@1.62.0 "$@"
 ```
 
 The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-alpine` and LikeC4 1.62.0 showed these points:
@@ -123,6 +123,7 @@ The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-a
 - The container must mount the repository at the same path as the host (`-v "$here:$here"`). spec-dna gives LikeC4 an absolute path of the host in the argument `-o`. With the repository mounted at `/work`, LikeC4 exited with 1 and wrote no file.
 - Use `pwd -P`, not `$PWD`. spec-dna gives `-o` the real path of the repository. The script with `pwd -P` worked from the root, from a sub-folder and from a path with a symbolic link. The script with `$PWD` worked from the root and from a sub-folder, and it failed from a path with a symbolic link: LikeC4 exited with 1.
 - `--user` makes the container run as you, not as root (`id -u` gave 0 without the flag). With `--user`, the container needs `-e HOME=/tmp`: without it, `npx` could not write its folder `/.npm`, and the run exited with 1.
+- The container reads the `package.json` of the repository, because the repository is its working folder. With the pin `"devEngines":{"runtime":{"name":"node","version":"^12.0.0","onFail":"error"}}`, the script with no `--force` exited with 1 and `EBADDEVENGINES`. With `npx --force` it wrote the export. The Node of the image runs LikeC4, so the script has `--force`.
 - The version in the script must be equal to `[system] likec4`. spec-dna writes the value of `likec4` in the stamp, and it does not read the script.
 - The 2 starts of `system build` with this script took about 1 minute in this run.
 
