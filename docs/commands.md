@@ -3461,7 +3461,7 @@ The command stops with exit code 1 and writes nothing in these cases:
 - The file `<model>/model.c4` exists, also if git ignores it. The command never replaces a file.
 - A link is in the path. `system build` refuses such a path in the same way.
 
-The command stops with exit code 3, also without `--write`, if `[system] model` is absolute or has a `..` part: the configuration reader refuses it. With `--write` it stops with exit code 3 and writes nothing if `[system] model` is `.git` or is inside `.git`.
+The command stops with exit code 3, also without `--write`, if `[system] model` is absolute or has a `..` part: the configuration reader refuses it. With `--write` it stops with exit code 3 and writes nothing if `[system] model` is `.git` or starts with `.git/`. The command compares the name as written, so on a file system that ignores letter case, `.GIT` is not refused.
 
 After a write, the command prints these lines to the standard error. Add the lines to `spec-dna.toml` in a change of their own, and then run `spec-dna system build`:
 
