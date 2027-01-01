@@ -1,0 +1,128 @@
+format = 2
+change = "system-draft"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "docs/commands.md", "docs/guides/system-model.md"]
+paths = [".github/workflows/ci.yml", "scripts/system-draft-check.sh", "src/main.rs", "src/system_draft.rs", "tests/system_draft.rs"]
+tree = "e59f3be8aa58c411"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "609e8d354b2582e6"
+session = "f4d1cdcd-6aad-4eec-aba6-ba2e72f004d2"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test system_draft` with SPEC_DNA_TEST_LIKEC4 set to LikeC4 1.62.0 gives 35 passed, 0 failed. `cargo test --test reference` gives 3 passed. `scripts/system-draft-check.sh` passes with the real LikeC4 and exits with 1 when the runner is /usr/bin/false."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: a directory `self` or `super`, or a repository folder with one of these names. The draft has the id `self` or `super`, and LikeC4 1.62.0 refuses it: `Reserved word: self`. Found by random trees and confirmed with each name alone. The 160 other lower case words of the LikeC4 bundle pass together as directory names."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "306 random trees through `adopt --system`, `--json`, `--write` and `system build` with the real LikeC4: words of LikeC4, digits, `-`, `.`, non-ASCII, punctuation, duplicates, nested and root manifests, ignored folders, 13 compose forms. The generator is the oracle for the candidates. Each export had the right elements, titles and paths, no relation, and each container in the view `containers`. Failures: 6 trees with `self` or `super`, and 1 tree in a folder `a\\b`, whose path LikeC4 itself cannot scan (the same draft is valid in another folder)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "400 random trees (documents, intents, plans, stamped reports, with and without `[system]` and `[[evidence.scope]]`): 46 command lines on each (check, status, context, show, log, next, adopt with its old options, upgrade, init, finish, evidence stamp, new and others) against the binary of 0.12.0. Exit codes, stdout, stderr and files are equal. The fix text of SD651, which change 1 changed in master, was left out of the compare."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: a link at `docs`, at `docs/system`, at `model.c4` (dangling), a model `../x`, an absolute path and `docs/../../x`, a file in place of a folder, a directory `model.c4`, `MODEL.C4`, a read-only folder, a deep `.likec4` source, a source with a newline in its name. Each one is refused with no change of the tree and no write outside it. A write that succeeds adds 1 file and changes no other byte."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: `[system] model = \".git\"` or `\".git/x\"`. `adopt --system --write` exits with 0 and writes `.git/model.c4`. See the note."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Malformed input: a binary `package.json`, JSON nested 3,000,000 levels, 600,000 dependencies, a 20 MB compose line, a random binary compose file, tabs, CRLF, a BOM, a lone CR, a directory `Dockerfile`, link loops, a link to /dev/zero, named pipes, an unreadable manifest, 30,000 files and 4,000 candidates. No crash, no hang, exit code 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 2 and 5: compose forms that the docs say are not read (flow map, anchor, alias, merge key, `extends`, context `.`, `..`, absolute, `$`, URL) give no candidate and no comment. Block scalars with `build:` or `depends_on:` text in them give none. No draft had a relation outside a comment."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: remove the `//` of a relation line, as the draft and the docs say, then run `system build`. LikeC4 refuses the source."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1: a stray `--system` or `--write` on each command, about 3,000 command lines against 0.12.0. Each exits with 2, except with `--help`, which now prints the help. `adopt --system` with no `--write` changed no file in each tree."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/system_draft.rs"
+line = 14
+text = "RESERVED lacks `self` and `super`. LikeC4 1.62.0 refuses an element with one of these names (`Reserved word: self`) in its validator, not in its grammar. A directory, a service or a repository folder named `self` or `super` gives a draft that `likec4 validate` refuses, so `system build` exits with 1. This breaks rule 4: an id is not a word that LikeC4 1.62.0 reserves. Repeat: make `self/go.mod`, run `adopt --system --write`, then `system build`. The word list in tests/system_draft.rs lacks the 2 words too, so the gated test does not find it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 329
+text = "text: the draft says `Remove the // of a line that is true`. docs/commands.md:3445 says that a person can remove the `//` and keep the line, and docs/guides/system-model.md:121 and 141 say the same. This is untrue. The lines are after the block `model`, so a run with the `//` removed gives `Expecting token of type 'EOF' but found shop` and `system build` exits with 1. The line must move into a block `model { }`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 12
+text = "text: the comment says that RESERVED has the words that LikeC4 1.62.0 refuses as an id. It lacks `self` and `super`. The comment of the list in tests/system_draft.rs says the same."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 3461
+text = "text: the list of the cases with exit code 1 has `the path leaves the repository`. A run with `model = \"../x\"` or an absolute path gives exit code 3 from the configuration reader, also without `--write`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 3441
+text = "text: `A letter that is not ASCII becomes _` is untrue at the start and the end of a name. A run gives the id `a` for both directories `\u00e9a` and `a\u00e9` (the second one gets `a_2`), and `app` for a name with no ASCII letter."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 369
+text = "`[system] model = \".git\"` passes the configuration reader, so `--write` makes `.git/model.c4`. The reader refuses `.git` for `system.export` (src/config.rs:256) but not for `system.model`. In 0.12.0 no command wrote to the model folder. It is a note and no blocker: it needs a value that no project uses, it replaces no file, and the new file is inert. The same check for `system.model` closes it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 133
+text = "A `path` dependency with a comment at the end of its line (`b = { path = \"../b\" } # shared`, or `path = \"../b\" # shared`) gives no comment line, although the docs say that the command finds it. The relation is missing, and no wrong one shows."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 256
+text = "With 2 compose files in the root that both have a service `db`, a `depends_on` in the second file goes to the `db` of the first file. The comment line then names the wrong directory. Also, `image:` with no value and `image: null` give a candidate."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1256
+text = "`<command> --help --write` and `--help --system` exit with 0 and print the help. 0.12.0 exits with 2. Other known options behave in this way too. All other stray uses keep the exit code 2."
