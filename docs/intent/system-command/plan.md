@@ -17,7 +17,7 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the key, of the order of the runners and of the message, with a fake program and a fake `npx`. Add 1 test with the real `npx` and a `devEngines` that the Node version of the machine fails. Files: `tests/system_command.rs`. Verify: `cargo test --test system_command` fails before t3.
+- [x] t1: Write the tests of the key, of the order of the runners and of the message, with a fake program and a fake `npx`. Add 1 test with the real `npx` and a `devEngines` that the Node version of the machine fails. Files: `tests/system_command.rs`. Verify: `cargo test --test system_command` fails before t3.
 - [ ] t2: Add the key `command` to the configuration, the schema and the page. Files: `src/config.rs`, `schema/spec-dna.schema.json`, `docs/config.md`. Verify: `cargo test --test system_command` passes for the tests of the key.
 - [ ] t3: Choose the program by rule 2 of the spec and add the message of rule 4. Files: `src/system.rs`, `src/main.rs`. Verify: `cargo test --test system_command` and `cargo test --test system_build` pass.
 - [ ] t4: Write the runner in the section of the command, the section "LikeC4 in a container" (run its script with Docker) and the lines of the changelog. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes, and the script of the page builds the model of this repository in a container.
