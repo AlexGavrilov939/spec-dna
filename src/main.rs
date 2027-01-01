@@ -262,9 +262,12 @@ was the same at the end, and that a process wrote the report during the run.",
         "system build runs the pinned LikeC4 on the model of [system] model (default
 docs/system) and writes its JSON export and its stamp. It runs `likec4
 validate <model>` and then `likec4 export json --skip-layout -o <file>
-<model>`; the command is `npx --yes likec4@<version>`, and the environment
-variable SPEC_DNA_LIKEC4 replaces it with the path of one executable that
-takes the same arguments. The export (default .spec-dna/system.json) and its
+<model>`. The program is the first of these: the environment variable
+SPEC_DNA_LIKEC4, the key [system] command (1 program, with no shell: a value
+with a / is a path from the root of the repository, and a value with no / is a
+name on PATH) and `npx --yes likec4@<version>`. Each takes the same arguments.
+If `npx` fails with EBADDEVENGINES, the command adds a note that names the key
+[system] command. The export (default .spec-dna/system.json) and its
 stamp <export>.stamp are written only if both runs succeed and the export is
 JSON with an object `elements`; a failed run leaves the old files. The stamp
 holds the hash of the sources (the .c4 and .likec4 files and likec4.config.json

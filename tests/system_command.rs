@@ -31,7 +31,7 @@ fn fake_script(name: &str, log: &Path) -> String {
 /// It logs the start as `npx`.
 fn fake_npx(log: &Path, ok: &Path) -> String {
     format!(
-        "#!/bin/sh\necho \"npx $3\" >> '{log}'\nshift 2\nexec '{ok}' \"$@\"\n",
+        "#!/bin/sh\necho \"npx $2\" >> '{log}'\nshift 2\nexec '{ok}' \"$@\"\n",
         log = log.display(),
         ok = ok.display()
     )
@@ -233,7 +233,10 @@ fn rule_1_init_reconfigure_keeps_the_key() {
 fn rule_2_the_variable_beats_the_key_and_the_key_beats_npx() {
     let home = Repo::empty();
     let key = fake_in(&home.dir, "key", "key-prog");
-    let t = tree_in(home, &format!("command = '{}'\n", key.display()));
+    let t = tree_in(
+        home,
+        &format!("[system]\n{PIN}command = '{}'\n", key.display()),
+    );
     let env = t.fake("env", "env-prog");
     let npx = t.npx_dir();
     // The variable, the key and `npx` all exist.
@@ -253,7 +256,15 @@ fn rule_2_the_variable_beats_the_key_and_the_key_beats_npx() {
     let npx = t.npx_dir();
     let (code, out, err) = t.build(None, Some(&npx));
     assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(t.names(), ["npx likec4@1.62.0", "npx likec4@1.62.0"]);
+    assert_eq!(
+        t.names(),
+        [
+            "npx likec4@1.62.0",
+            "npx-ok validate",
+            "npx likec4@1.62.0",
+            "npx-ok export"
+        ]
+    );
     assert_eq!(t.stamp("likec4"), "1.62.0");
 }
 
@@ -261,7 +272,10 @@ fn rule_2_the_variable_beats_the_key_and_the_key_beats_npx() {
 fn rule_2_the_check_uses_the_same_order() {
     let home = Repo::empty();
     let key = fake_in(&home.dir, "key", "key-prog");
-    let t = tree_in(home, &format!("command = '{}'\n", key.display()));
+    let t = tree_in(
+        home,
+        &format!("[system]\n{PIN}command = '{}'\n", key.display()),
+    );
     let env = t.fake("env", "env-prog");
     let npx = t.npx_dir();
     let (code, out, err) = t.build(Some(&env), Some(&npx));
@@ -282,7 +296,15 @@ fn rule_2_the_check_uses_the_same_order() {
     t.reset_log();
     let (code, out, err) = t.run(&["system", "build", "--check"], None, Some(&npx));
     assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(t.names(), ["npx likec4@1.62.0", "npx likec4@1.62.0"]);
+    assert_eq!(
+        t.names(),
+        [
+            "npx likec4@1.62.0",
+            "npx-ok validate",
+            "npx likec4@1.62.0",
+            "npx-ok export"
+        ]
+    );
 }
 
 #[test]
@@ -470,7 +492,7 @@ fn rule_4_a_refusal_of_npx_gets_the_message_after_the_output() {
         assert!(a < b, "{label}: the message is after the output: {err}");
         assert_eq!(err.matches("`[system] command`").count(), 1, "{err}");
         // The message names the cause and the fix.
-        let message = &err[b..];
+        let message = &err[err.find("spec-dna: note:").expect("a note")..];
         assert!(message.contains("`npx`"), "{label}: {err}");
         assert!(message.contains("Node"), "{label}: {err}");
         assert!(err.contains("EBADDEVENGINES"), "{err}");
