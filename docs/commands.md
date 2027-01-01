@@ -3415,7 +3415,7 @@ The reader takes lines, not YAML. It reads the key `services` of the top level, 
 - `image: <name>`.
 - `depends_on:` as a list (`- name`), as a map (`name:` with other keys below it), or as a flow list (`[a, b]`).
 
-A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, an anchor, an alias, a merge key, and a build context with `$`, `:` or `*` in it. A build context of `.` or one that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, an anchor, an alias, and a build context with `$`, `:` or `*` in it. A service with a merge key (`<<`) or with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context of `.` or one that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
 
 ### The draft
 

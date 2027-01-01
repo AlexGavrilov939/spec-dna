@@ -172,8 +172,8 @@ or write error.
 adopt --system prints the draft of a LikeC4 source of the system model: one
 container for each directory with a package manifest or a Dockerfile, and for
 each service of a compose file. It needs no table [system] and takes only
---write and --json. --write writes <model>/model.c4 (the folder of [system]
-model, or docs/system), and stops if the folder has a source or the file exists.
+--write and --json. --write writes <model>/model.c4 (<model> is [system] model,
+or docs/system), and stops if the folder has a source or the file exists.
 Exit codes: 0 done, 1 --write refused, 2 usage, 3 configuration or pin, 4 git
 or write error.",
     ),
@@ -1554,7 +1554,7 @@ fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         if let Some(f) = a
             .flags
             .iter()
-            .find(|f| !matches!(f.as_str(), "--system" | "--write" | "--json"))
+            .find(|f| !matches!(f.as_str(), "--system" | "--write" | "--json" | "--no-cache"))
         {
             return Err(Fatal::Usage(format!(
                 "`adopt --system` takes `--write` and `--json`, not `{f}`"

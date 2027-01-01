@@ -125,6 +125,14 @@ fn rule_1_write_with_no_system_and_each_other_option_is_a_usage_error() {
 }
 
 #[test]
+fn rule_1_the_option_no_cache_is_allowed_as_for_each_command() {
+    let t = tree(&PARTS);
+    let (code, out, err) = t.repo.run(&["adopt", "--system", "--no-cache"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert_eq!(out, t.draft());
+}
+
+#[test]
 fn rule_1_the_run_changes_no_file_and_needs_no_table_system() {
     let t = tree(&PARTS);
     let before = snapshot(&t.repo.dir);
@@ -275,6 +283,29 @@ volumes:
     for bad in ["odd", "root", "outside", "none", "elsewhere"] {
         assert!(!d.contains(&format!("{bad} = container")), "{d}");
     }
+}
+
+#[test]
+fn rule_2_a_service_with_a_merge_key_or_extends_gives_no_candidate_and_no_comment() {
+    let compose = "\
+services:
+    base:
+        image: busybox
+    merged:
+        <<: *base
+        image: postgres:16
+    other:
+        extends:
+            file: base.yml
+            service: base
+        image: redis:7
+    web:
+        build: ./web
+        depends_on: [merged, other]
+";
+    let d = tree(&[(COMPOSE, compose), ("web/x", "x\n")]).draft();
+    assert_eq!(ids(&d), ["web", "base"], "{d}");
+    assert!(!d.contains("->"), "{d}");
 }
 
 #[test]
@@ -495,6 +526,7 @@ fn rule_4_the_id_of_the_system_follows_the_folder_of_the_repository() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn rule_4_a_name_with_a_quote_a_glob_character_or_a_control_character() {
     // A directory with a quote, a backslash or a glob character gives no candidate,
@@ -527,6 +559,10 @@ services:
     worker:
         build: ./worker
         depends_on: [api, \"db\"]
+    jobs:
+        build: ./jobs
+        depends_on:
+        - db
     db:
         image: postgres:16
     cache:
@@ -540,6 +576,7 @@ services:
         ("web/x", "x\n"),
         ("backend/x", "x\n"),
         ("worker/x", "x\n"),
+        ("jobs/x", "x\n"),
     ]);
     let d = t.draft();
     let comments: Vec<&str> = d.lines().filter(|l| l.starts_with("// shop.")).collect();
@@ -547,6 +584,7 @@ services:
     let mut want = vec![
         note("backend", "cache"),
         note("backend", "db"),
+        note("jobs", "db"),
         note("web", "backend"),
         note("web", "cache"),
         note("worker", "backend"),

@@ -20,6 +20,7 @@ fn listed(words: &str, word: &str) -> bool {
 
 /// One element of kind `container`. `dir` is `None` for a service that has an image
 /// and no build.
+#[derive(Default)]
 struct Cand {
     id: String,
     title: String,
@@ -100,7 +101,12 @@ fn compose(text: &str) -> Vec<Service> {
             name: name.to_string(),
             ..Service::default()
         };
-        for p in kids(s) {
+        let props = kids(s);
+        // A merge key or `extends` can bring a build or an image that the reader does not see.
+        if props.iter().any(|&p| ["<<", "extends"].contains(&kv(p).0)) {
+            continue;
+        }
+        for p in props {
             let (key, v) = kv(p);
             match key {
                 "image" if !v.starts_with(['*', '&', '|', '>', '{', '[', '!']) => {
@@ -113,7 +119,12 @@ fn compose(text: &str) -> Vec<Service> {
                 "build" => svc.build = Some(v.to_string()),
                 "depends_on" if v.is_empty() => {
                     let item = |c: usize| lines[c].1.strip_prefix("- ").map_or(kv(c).0, unquote);
-                    svc.deps = kids(p).into_iter().map(|c| item(c).to_string()).collect();
+                    // The items of a list can have the indent of the key.
+                    let same =
+                        |&j: &usize| lines[j].0 == lines[p].0 && lines[j].1.starts_with("- ");
+                    let mut list = kids(p);
+                    list.extend((p + 1..lines.len()).take_while(|j| same(j)));
+                    svc.deps = list.into_iter().map(|c| item(c).to_string()).collect();
                 }
                 "depends_on" => {
                     let list = v.trim_matches(['[', ']']).split(',');
@@ -237,28 +248,26 @@ fn find(
         match owner(d) {
             Some(o) => nested.push(format!("{d} is inside {o}")),
             None => cands.push(Cand {
-                id: String::new(),
                 title: d.rsplit('/').next().unwrap_or(d).to_string(),
                 dir: Some(d.clone()),
-                image: None,
                 sources: sources.clone(),
+                ..Cand::default()
             }),
         }
     }
-    let mut images = BTreeMap::new();
+    services.sort_by(|a, b| a.1.name.cmp(&b.1.name));
     for (file, s) in &services {
-        if let (None, Some(image)) = (&s.build, &s.image) {
-            images.insert(&s.name, (file, image));
+        let (None, Some(image)) = (&s.build, &s.image) else {
+            continue;
+        };
+        if !cands.iter().any(|c| c.dir.is_none() && c.title == s.name) {
+            cands.push(Cand {
+                title: s.name.clone(),
+                image: Some(image.clone()),
+                sources: BTreeSet::from([file.to_string()]),
+                ..Cand::default()
+            });
         }
-    }
-    for (name, (file, image)) in images {
-        cands.push(Cand {
-            id: String::new(),
-            title: name.clone(),
-            dir: None,
-            image: Some(image.clone()),
-            sources: BTreeSet::from([file.to_string()]),
-        });
     }
     let mut used = BTreeSet::new();
     for c in &mut cands {

@@ -13,7 +13,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 - The section "LikeC4 in a container" in the guide of the system model, with a script of 7 lines that runs LikeC4 in Docker.
 - The option `spec-dna adopt --system [--write] [--json]`: a run of its own that prints the draft of a LikeC4 source for the system model. A candidate is a directory below the root with a package manifest or a `Dockerfile`, a build context of a service of a compose file, or a service that has an image and no build. The draft has 1 element of the kind `system`, 1 element of the kind `container` for each candidate with its `paths`, and the views `index` and `containers`. It draws no relation: comment lines list the `depends_on` entries of the compose file, the dependencies of a `package.json` on another candidate, and the `path` dependencies of a `Cargo.toml`. `--write` writes `<model>/model.c4` only if the folder has no `.c4` or `.likec4` source that git sees and the file does not exist. It prints the lines to add to `spec-dna.toml` and does not write them. The tree that does not run it behaves as in 0.12.0.
 - The script `scripts/system-draft-check.sh` and its step in the job Self-check: it writes the draft of a tree of 3 parts and builds it with the real LikeC4.
-- The section "Start with a draft" in the guide of the system model. It replaces the sentence that a project writes its first source by hand.
+- The section "Start with a draft" in the guide of the system model. The example "A first model" points to it, and the limits of the page say that `adopt --system` writes a draft and that `init` does not.
 
 ## [0.12.0] - 2026-12-31
 
