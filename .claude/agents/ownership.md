@@ -204,6 +204,7 @@ src/report.rs                        DIA: the 2 readers of a test report (JUnit 
 src/system.rs                        COR: `system build`, the stamp of the LikeC4 export and its reader `read_stamp`, and the hash of the sources (ADR 0063). DIA reads the export and the stamp in the checks SD651 to SD655
 src/system_check.rs                  DIA: the checks SD651 to SD655 of the system model, from the export that `src/system.rs` reads (ADR 0063)
 src/system_context.rs                CTX: the note and the `--json` key `system` of `context` for the element that owns a code path, from the model that `src/system.rs` reads (ADR 0063)
+src/system_draft.rs                  INI: the candidates, the draft and the comments of `adopt --system` (ADR 0064). COR reads the system model that it drafts
 src/tree.rs                          COR: the code tree and its hash, the second compare of the pinned hashes (D1). DIA is C for the paths that it excludes
 src/context.rs, src/rank.rs          CTX
 src/outline.rs                       CTX
