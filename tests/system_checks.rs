@@ -1223,3 +1223,84 @@ fn rule_2_the_fix_text_of_sd652_is_the_same_in_the_json() {
     assert!(!json.contains("regular file"), "{json}");
     assert!(fix.ends_with("run `spec-dna system build`."), "{fix}");
 }
+
+/// The strings in the code spans of one line of a page.
+fn spans(line: &str) -> Vec<String> {
+    line.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The extensions that `docs/diagnostics.md` lists for SD653.
+fn page_extensions() -> Vec<String> {
+    let page = include_str!("../docs/diagnostics.md");
+    let line = page
+        .lines()
+        .find(|l| l.starts_with("- The extensions of a code file"))
+        .expect("the line of the extensions on the page");
+    spans(line)
+}
+
+/// The extensions in the constant `CODE_EXTENSIONS` of the source.
+fn source_extensions() -> Vec<String> {
+    let src = include_str!("../src/system_check.rs");
+    let from = src.find("const CODE_EXTENSIONS").unwrap();
+    let list = &src[from..from + src[from..].find("];").unwrap()];
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn rule_3_the_page_lists_the_extensions_of_the_source() {
+    let (mut page, mut source) = (page_extensions(), source_extensions());
+    assert!(page.len() > 30, "{page:?}");
+    page.sort();
+    source.sort();
+    assert_eq!(page, source);
+}
+
+#[test]
+fn rule_3_each_extension_of_the_page_counts_and_another_does_not() {
+    let page = page_extensions();
+    let mut files: Vec<String> = page
+        .iter()
+        .enumerate()
+        .map(|(n, e)| format!("lib/f{n}.{e}"))
+        .collect();
+    let other = "txt md json toml yaml yml html css xml lock cfg ini pyc rst r jl pl m mm";
+    files.extend(other.split(' ').map(|e| format!("rest/f.{e}")));
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    let t = with_files("", &names);
+    assert_eq!(tops(&t), ["lib"], "{:?}", t.lines_of("SD653"));
+    let lines = t.lines_of("SD653");
+    assert!(
+        lines[0].contains(&format!("{} code files in `lib`", page.len())),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_3_the_names_that_the_page_describes_count_as_it_says() {
+    let t = with_files(
+        "",
+        &[
+            "main.go",
+            "lib/.sh",
+            "lib/Makefile",
+            "lib/README",
+            "lib/a.rs.bak",
+            "lib/a.",
+            "lib/x.rs/README",
+            "hidden/.hidden.rs",
+        ],
+    );
+    let lines = t.lines_of("SD653");
+    assert_eq!(tops(&t), [".", "hidden"], "{lines:?}");
+    assert!(lines[0].contains("`main.go`"), "{lines:?}");
+    assert!(lines[1].contains("`hidden/.hidden.rs`"), "{lines:?}");
+}

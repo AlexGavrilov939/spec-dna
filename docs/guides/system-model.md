@@ -40,8 +40,13 @@ views {
   view index {
     include *
   }
+  view containers of shop {
+    include *
+  }
 }
 ```
+
+The view `index` shows the system `shop`. The view `containers` shows the containers of `shop` (`api` and `db`) and the relation between them. `spec-dna adopt --system` writes the same 2 views, and [Start with a draft](#start-with-a-draft) shows them.
 
 Add the table to `spec-dna.toml`. The version of `likec4` is required. The other keys have defaults ([the table `[system]`](../config.md#the-table-system)).
 
@@ -172,8 +177,8 @@ The metadata key `paths` of an element has a string or an array of strings. Each
 | Code | Name | Finding |
 | --- | --- | --- |
 | SD651 | `system-export-stale` | The export or its stamp is missing, or it does not match the sources, the pinned version or the export bytes |
-| SD652 | `system-export-unreadable` | The export or its stamp cannot be read |
-| SD653 | `system-unowned-code` | A tracked code file that no element owns (one line for each top directory) |
+| SD652 | `system-export-unreadable` | The export or its stamp cannot be read, or it is not in the form that `system build` writes |
+| SD653 | `system-unowned-code` | A tracked code file that no element owns (one line for each top directory). It skips the folder `[evals] dir` and the globs of `[system] ignore` ([the files that count as code](../diagnostics.md#the-system-model-sd651-to-sd655)) |
 | SD654 | `system-path-shared` | 2 elements with the same parent own the same file |
 | SD655 | `system-glob-empty` | The `paths` of an element match no tracked file |
 
