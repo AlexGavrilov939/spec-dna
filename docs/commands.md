@@ -9,6 +9,7 @@ This page lets you look up each command of spec-dna, its options, its behavior a
 | `init` | Examine the repository, ask up to 14 questions, write `spec-dna.toml`, the adapters and the harness | [init](#init) |
 | `upgrade` | Move a project that pins 0.4.0 or later to the version of the binary, and move the pin | [upgrade](#upgrade) |
 | `adopt` | Put the binding documents of a project into the layers that are always served, with a proof | [adopt](#adopt) |
+| `adopt --system` | Find the parts of a repository and print the draft of a LikeC4 source for the system model | [adopt --system](#adopt---system) |
 | `import` | Move a project of Spec Kit 1.4.1 or OpenSpec 2.0.0 into the layout of spec-dna, with a proof | [import](#import) |
 | `check` | Run the controls of the gate | [check](#check) |
 | `evidence run` | Run the tests, and stamp the reports of the run | [evidence](#evidence) |
@@ -3384,6 +3385,113 @@ If `failed` is not empty, `changes`, `splits` and `edited` are empty, `config_on
 | 2 | Usage error: no terminal and no `--answers`, `--json` with no `--answers` and no `--dry-run`, a bad answers file, a type that the list does not offer, or an option that `adopt` does not have |
 | 3 | No project, a bad `spec-dna.toml`, or another pin |
 | 4 | A git or write error |
+
+## adopt --system
+
+```text
+spec-dna adopt --system [--write] [--json]
+```
+
+`adopt --system` finds the parts of a repository and prints the draft of a LikeC4 source for the system model ([ADR 0064](adr/0064-the-system-model-in-a-real-project.md), [the guide](guides/system-model.md#start-with-a-draft)). It is a run of its own. It takes `--write` and `--json`, and no other option of `adopt`. It needs no table `[system]` and no clean tree. It reads the files that git tracks or does not ignore, so a folder that git ignores gives no candidate. Without `--write`, it changes no file.
+
+`--write` with no `--system`, and another option of `adopt` with `--system` (such as `--dry-run`), give exit code 2.
+
+### The candidates
+
+A candidate is a directory below the root that holds one of these files: `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `composer.json`, `Gemfile` or `Dockerfile`. A directory that a service of a compose file names as its build context is a candidate too. A service that has an `image` and no build is a candidate with no directory. The command reads the compose files `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` of the root only.
+
+These are no candidate:
+
+- The root. A manifest or a `Dockerfile` in the root gives no candidate.
+- A directory below another candidate. The draft lists it in a comment, and the element of the outer directory owns it.
+- A directory with a quote, a backslash, a glob character (`*`, `?`, `[`, `]`, `{`, `}` or `!`) or a control character in its path.
+- A build context that the command does not read, and a build context with no file in the tree.
+
+### The forms of a compose file
+
+The reader takes lines, not YAML. It reads the key `services` of the top level, and for each service these forms:
+
+- `build: <dir>`, and `build:` with `context: <dir>` below it. A leading `./` and a last `/` do not count.
+- `image: <name>`.
+- `depends_on:` as a list (`- name`), as a map (`name:` with other keys below it), or as a flow list (`[a, b]`).
+
+A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, an anchor, an alias, a merge key, and a build context with `$`, `:` or `*` in it. A build context of `.` or one that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+
+### The draft
+
+The draft is the text of 1 LikeC4 source. It has 4 parts:
+
+- A comment that says that `spec-dna adopt --system` wrote it, and that a person must edit it.
+- The block `specification` with the kinds `system` and `container`.
+- The block `model`. It has 1 element of the kind `system`, named after the folder of the repository, and 1 element of the kind `container` for each candidate. The candidates are in the order of their paths, and the services with no directory come last. A container with a directory has the metadata `paths` with the glob `<directory>/**`. A container of a service with no directory has no `paths`, and a comment above it names its image.
+- The block `views`. The view `index` shows the system. The view `containers` is `of` the system, and it shows its containers.
+
+The draft draws no relation.
+
+The id of an element has only lower case ASCII letters, digits and `_`, and it starts with a letter. The command makes it from the name of the directory (its last part) or from the name of the service:
+
+| Name | Id |
+| --- | --- |
+| `my-app`, `v1.2` | `my_app`, `v1_2` |
+| `3d` | `app_3d` |
+| `---` | `app` |
+| `view` (a word that LikeC4 1.62.0 reserves) | `view_` |
+| 2 directories named `api` | `api`, `api_2` |
+
+A letter that is not ASCII becomes `_`. The title of an element is the name as written. The tests run the draft of each such name with LikeC4 1.62.0.
+
+### The comments for the relations
+
+After the model, the draft has 1 comment line for each relation that the command finds, for the person to confirm. A line has the form `// <system>.<from> -> <system>.<to> '<reason> in <file>'`, so a person can remove the `//` and keep the line. The command finds 3 kinds:
+
+- A `depends_on` entry of a service of the compose file, in `depends_on in <compose file>`. The element of a service is the element of its build directory, or the element of the service.
+- A dependency of a `package.json` (`dependencies` and `devDependencies`) on the `name` of the `package.json` of another candidate, in `dependency in <path>`.
+- A `path = "<directory>"` in a table of dependencies of a `Cargo.toml`, when the directory is another candidate, in `path dependency in <path>`.
+
+A relation of another source gives no line. A line that would name an element as its own source and target is not written. The comment lines are the only place where a relation shows. A comment `// <directory> is inside <directory>` lists each directory that is below another candidate.
+
+### Write the file
+
+With `--write`, the command writes the draft to `<model>/model.c4`. `<model>` is `[system] model`, or `docs/system`. It writes no other file, and it does not change `spec-dna.toml`: a change of the configuration must be alone in its pull request (SD503), so the command prints the lines to add. The write is atomic.
+
+The command stops with exit code 1 and writes nothing in these cases:
+
+- The folder `<model>` holds a file with the extension `.c4` or `.likec4` that git tracks or does not ignore.
+- The file `<model>/model.c4` exists, also if git ignores it. The command never replaces a file.
+- A link is in the path, or the path leaves the repository. `system build` refuses such a path in the same way.
+
+After a write, the command prints these lines to the standard error. Add the lines to `spec-dna.toml` in a change of their own, and then run `spec-dna system build`:
+
+```text
+spec-dna: wrote docs/system/model.c4. Edit it. If spec-dna.toml has no [system] likec4, add
+these lines in a change with no other file:
+[system]
+likec4 = "1.62.0"
+Then run `spec-dna system build`.
+```
+
+### Output
+
+The draft goes to the standard output, with or without `--write`. The notes go to the standard error. With `--json`, the command prints 1 object in place of the draft:
+
+| Key | Value |
+| --- | --- |
+| `model` | The folder of the model |
+| `draft` | The text of the draft |
+| `written` | `true` if `--write` wrote the file |
+| `candidates` | A list of objects with the keys `id`, `path` (`null` for a service with no directory) and `sources` (the files that gave the candidate) |
+
+| Code | Meaning of `adopt --system` |
+| --- | --- |
+| 0 | The draft is printed, and the file is written if `--write` is given |
+| 1 | `--write` is refused: a source or the file exists, or a link is in the path |
+| 2 | Usage error: `--write` with no `--system`, an option of `adopt` other than `--write` and `--json`, or an argument |
+| 3 | No project, a bad `spec-dna.toml`, or another pin |
+| 4 | A git or write error |
+
+### What it does not do
+
+The command does not draw a relation, a component or a view beyond the 2 views. It does not read a YAML file other than a compose file of the root. It does not change `spec-dna.toml`, and it does not run LikeC4. `init` does not call it.
 
 ## import
 

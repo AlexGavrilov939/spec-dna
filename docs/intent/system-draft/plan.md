@@ -21,7 +21,7 @@ status: approved
 - [x] t2: Add the search, the draft and the comments. Files: `src/system_draft.rs`, `.claude/agents/ownership.md`. Verify: `cargo test --test system_draft` passes for the tests of the draft.
 - [x] t3: Add the option `--system`, the write and the output. Files: `src/main.rs`. Verify: `cargo test --test system_draft` passes.
 - [x] t4: Write the script of the proof and its CI step. Files: `scripts/system-draft-check.sh`, `.github/workflows/ci.yml`. Verify: the script passes with the real LikeC4 1.62.0, and `pre-commit run --all-files` passes.
-- [ ] t5: Write the section of the command, the section of the guide and the lines of the changelog. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
+- [x] t5: Write the section of the command, the section of the guide and the lines of the changelog. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
 - [ ] t6: Run the acceptance pass: `spec-dna next system-draft` prints the prompt of `spec-dna accept system-draft`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
