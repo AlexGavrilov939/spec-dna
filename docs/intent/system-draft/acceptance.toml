@@ -1,0 +1,105 @@
+format = 2
+change = "system-draft"
+scope = [".claude/agents/ownership.md", "CHANGELOG.md", "docs/commands.md", "docs/guides/system-model.md"]
+paths = [".github/workflows/ci.yml", "scripts/system-draft-check.sh", "src/main.rs", "src/system_draft.rs", "tests/system_draft.rs"]
+tree = "694e1c5d40bf8a10"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "8408eca63f9f70a2"
+session = "8b30e4b7-21be-490a-9e63-3289a9b97142"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test system_draft` with SPEC_DNA_TEST_LIKEC4 set to LikeC4 1.62.0 gives 39 passed, 0 failed. `cargo test --test reference` gives 3 passed. `scripts/system-draft-check.sh` passes with the real LikeC4 and exits with 1 when the runner is /usr/bin/false."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4, the class of the first blocker: 5,311 names as directories (each lower case word of the LikeC4 1.62.0 bundle that holds its grammar and validator, each keyword in lower case, and names such as `e2e`, `abc`, `constructor`, `0x1f`), in 8 drafts. `likec4 validate` accepts each draft. The same run refuses a draft with `self` put in by hand. Each of the 55 words of RESERVED is refused as an id, so the list has no word too many."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "980 random trees through `adopt --system`, `--json`, `--write` and `system build` with the real LikeC4: reserved words, digits, `-`, `.`, non-ASCII, punctuation, duplicates, nested and root manifests, an ignored folder, a repository folder with the name of a child, 18 compose forms with LF and CRLF. The generator is the oracle for the candidates, the sources, the titles, the paths and the relations. No export had a relation, and the view `containers` showed each container. 1 tree failed: a directory whose name starts with a white space character (see the note)."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: in the same trees, remove the `//` of each relation line (more than 360 lines) and build again. Each build passes, and the relations of the export are those of the oracle, for `depends_on` in 4 forms, `package.json` and Cargo `path` in 3 forms. 12 more trees have the system named `api`, `web`, `db`, `self`, `super`, `it`, `this`, `global`, `views`, `3`, `-` and `..a`, with 8 lines each. All pass."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "340 random trees (documents, intents, plans, stamped reports, with and without `[system]` and `[[evidence.scope]]`), 49 command lines on each (check, status, context, show, log, next, adopt with its old options, upgrade, init, finish, evidence stamp, new and others), against the binary of 0.12.0. Exit codes, stdout, stderr and files are equal. The fix text of SD651, which change 1 changed in master, was left out. `show` also served the text of the generator."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: models `../x`, an absolute path, `docs/../../x`, `.`, an empty text, `.git`, `.git/hooks`, `./.git`; links at `docs`, at `docs/system` and at `model.c4`; a file in place of a folder, a directory `model.c4`, `MODEL.C4`, an ignored `model.c4`, a deep `.likec4`, a source with a newline in its name, a read-only folder. Each one is refused and the tree stays equal. A write that succeeds adds 1 file and changes no other byte."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: `[system] model = \".GIT\"` on a file system that ignores case. `adopt --system --write` exits with 0 and writes the file into `.git`. See the note."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Malformed input: a binary `package.json`, JSON nested 2,000,000 levels, link loops, a link to /dev/zero, named pipes, a directory `Dockerfile`, a binary compose file, a compose line of 18 MB, 4,000 services. No crash, no hang, exit code 0. 8,000 directories with a manifest take 5.6 s."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: 25 compose files by hand (BOM, tabs, block scalars, aliases, tags, flow maps, 2 documents, quoted keys, comments, odd indents). A form that is not read gives no candidate or no comment, and none gave a wrong one."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 1: 830 command lines with a stray `--system` or `--write` on 28 commands against 0.12.0. Each exits with 2 as before, except with `--help`. A value after `--`, `--query`, `--since` or `--base` gives the same output as in 0.12.0. `adopt --system` with no `--write` changed no file in any tree."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The docs against runs: the draft in the guide, the message after a write and the table of names in docs/commands.md are equal to the output."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 3464
+text = "text: `With --write it stops with exit code 3 and writes nothing if [system] model is .git or is inside .git` is untrue on a file system that ignores case. On macOS, a run with `model = \".GIT\"` or `\".Git/x\"` gives exit code 0 and writes `model.c4` into `.git`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 364
+text = "The check for `.git` compares the exact text. So `.GIT` passes on a file system that ignores case, and `sub/.git` passes for a nested folder. It is a note and no blocker: no project uses such a value, no file is replaced, and the new file is inert."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system_draft.rs"
+line = 35
+text = "LikeC4 cuts white space at the start of a string. A directory of the root whose name starts with a space (` sp`) gives `paths ' sp/**'`, and the export has `sp/**`, so the element owns no file. The draft is valid. docs/commands.md does not name this limit."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1260
+text = "A limit that 0.12.0 shares: an option with no value ignores `=<value>`, so `adopt --system --write=false` writes the file. `check --all=false` of 0.12.0 acts in the same way."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/main.rs"
+line = 1260
+text = "`<command> --help --write` and `<command> --help --system` exit with 0 and print the help. 0.12.0 exits with 2. All other stray uses keep the exit code 2."
