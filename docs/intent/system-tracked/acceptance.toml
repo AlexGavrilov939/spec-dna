@@ -1,0 +1,136 @@
+format = 2
+change = "system-tracked"
+scope = ["CHANGELOG.md", "docs/adr/0064-the-system-model-in-a-real-project.md", "docs/commands.md", "docs/config.md", "docs/guides/system-model.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/diag.rs", "src/main.rs", "src/system.rs", "tests/system_tracked.rs"]
+tree = "9e75cc2ab8b2c4e6"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "f6cee128a3e232aa"
+session = "c7c351ec-b83e-4ba2-b398-0c4a47804827"
+agent = "unknown"
+result = "accepted"
+model = "claude-opus-5-6"
+
+[[attempt]]
+acceptor = 1
+text = 'Proof: `cargo test --test system_tracked` with the real LikeC4 1.62.0 in SPEC_DNA_TEST_LIKEC4: 19 passed, 0 failed, the test of 2 folders included. `cargo test --test reference`: 3 passed.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 2: 400 random trees (profiles, layers, intents, plans, stamped reports, scopes, with and without `[system]`, no key `tracked`), 28 commands each, 11,200 pairs of runs of 0.12.0 and this build. Exit code, stdout, stderr and the files after the commands that write are equal, except the new fix text of SD651 (plan task t5).'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 4 and 5: an oracle in Python with its own hash of the sources gave the same SD651, SD652 or no finding as `check` in 144 trees with `[system]`.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 8: the real LikeC4 1.62.0 on 1 model of 3 source files (4 elements, 4 relations, 2 with the same ends) in 4 folders: shallow, 5 levels deeper, a name with a space and an accent, and untracked. The elements and the relation triples are equal, the bytes differ, and `--check` gives exit code 0 in each, also with the export and the stamp of another folder.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 4: `git clone` of a tree with a tracked export: `check --all` has no SD651 in the clone, with a PATH that has no node and no npx, and `system build --check` with the real LikeC4 gives exit code 0. It is also 0 from a subfolder and in a git worktree.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 6: 1,200 random pairs of exports against an oracle in Python: the exit code, the first difference, the counts and `--json` agree in each pair, and the tree did not change.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 6: 26 forged exports with a valid stamp against the real LikeC4: a changed title, path, order of paths, style, id, extra or dropped field, a swapped, renamed, added or removed relation and a duplicate key of an element give exit code 1. Only parts that the spec leaves out, or that spec-dna does not read, pass.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 5: no file of the tree changes and no temporary file stays after a failed validate, a failed export that wrote its file, bytes that are no UTF-8, no JSON, an absent program, an absent npx, a symbolic link, a read-only folder (exit code 4), an unreadable export, a stamp that is a folder and an export folder that is absent.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 3: a build that fails with `tracked = true` (validate, export, bad JSON, no `elements`, a stamp that cannot be written) keeps the old export and stamp byte for byte.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 5: SIGTERM and SIGINT to the process group while LikeC4 exports. The temporary file stays in the folder of the export. `system build` of 0.12.0 does the same.'
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 7: 12 option forms. Each other option, an extra argument and `--check` on another command give exit code 2. `hook` commands keep exit code 0 with `--check`, as in 0.12.0.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Rule 1 and 3: `init --reconfigure` keeps `tracked = true`. A value that is no boolean gives exit code 3.'
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = 'Docs: a clone with `core.autocrlf=true` has SD651, and the line `docs/system/** text eol=lf` in `.gitattributes` removes it, as the guide says.'
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 435
+text = 'A signal (SIGINT, SIGTERM) during the run of LikeC4 leaves `.spec-dna-system-<pid>.json` in the folder of the export. The run of `system build` of 0.12.0 leaves it too, so this is a shared limit. With `tracked = true` and no rule in `.gitignore`, `git add -A` takes the file.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 538
+text = 'text: the page says that the command removes the temporary file at each end. A run that SIGINT or SIGTERM ends leaves the file.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/diag.rs"
+line = 138
+text = 'text: the fix text of SD651 still says `CI must run it before check`. With `tracked = true` this is not true: a clone with the committed export has no SD651 and no build, as rule 4 and the guide say.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 491
+text = 'text: `CI must run spec-dna system build before check` is not true with `tracked = true`. The same sentence is in docs/diagnostics.md, section `The system model (SD651 to SD655)`. The change did not add the sentence, but it makes it untrue.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/guides/system-model.md"
+line = 128
+text = 'text: the guide says that `--check` proves that the export is true, also after an edit by hand. An export with another `kind` and `technology` of each relation, or with no views, and a new stamp gives `is true` and exit code 0. The guide names the relation ids and the views as not compared, and not the other fields of a relation. docs/commands.md gives the exact rule.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/diag.rs"
+line = 138
+text = 'Rule 2 says that a tree with no key `tracked` gives the same output as 0.12.0. The fix text of SD651 differs in such a tree if the export is stale. Task t5 of the approved plan asks for it. It is the only difference in 11,200 runs.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 456
+text = 'With `tracked = true`, `system build` replaces any tracked file that `[system] export` names, for example `notes.md`, with no warning. Rule 3 asks for the replacement, and the user must set both keys.'
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/diag.rs"
+line = 138
+text = '`check --base origin/master` gives the warning SD910 (reason 9) for this path: the commit d5d4ea86 edits it while the plan was `draft`, and the approval e7b309f2 comes after it. The gate of this repository is `warn`.'
