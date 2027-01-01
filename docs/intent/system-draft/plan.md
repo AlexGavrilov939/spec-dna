@@ -17,7 +17,7 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of the candidates, the draft, the names, the comments and the write, and a gated test with the real LikeC4 1.62.0. Files: `tests/system_draft.rs`. Verify: `cargo test --test system_draft` fails before t2.
+- [x] t1: Write the tests of the candidates, the draft, the names, the comments and the write, and a gated test with the real LikeC4 1.62.0. Files: `tests/system_draft.rs`. Verify: `cargo test --test system_draft` fails before t2.
 - [ ] t2: Add the search, the draft and the comments. Files: `src/system_draft.rs`, `.claude/agents/ownership.md`. Verify: `cargo test --test system_draft` passes for the tests of the draft.
 - [ ] t3: Add the option `--system`, the write and the output. Files: `src/main.rs`. Verify: `cargo test --test system_draft` passes.
 - [ ] t4: Write the script of the proof and its CI step. Files: `scripts/system-draft-check.sh`, `.github/workflows/ci.yml`. Verify: the script passes with the real LikeC4 1.62.0, and `pre-commit run --all-files` passes.
