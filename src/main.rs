@@ -84,6 +84,7 @@ mod stage;
 mod system;
 mod system_check;
 mod system_context;
+mod system_draft;
 mod templates;
 mod transcript;
 mod tree;
@@ -143,7 +144,7 @@ change, 1 a tree that is not clean, a stop of a move or a failed proof, 2 usage,
     ),
     (
         "adopt",
-        "adopt [--dry-run] [--answers <file>] [--json]",
+        "adopt [--dry-run] [--answers <file>] [--json]\nadopt --system [--write] [--json]",
         "Puts the binding rules of a project into the layers that context serves to
 each target, and holds the budget debt. Run it after init, on a tree that is
 clean (also with --dry-run).
@@ -167,7 +168,13 @@ each target as short entries. --json prints one object in place of the text. Wit
 with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a change that cannot be made or a path
 that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
-or write error.",
+or write error.
+adopt --system prints the draft of a LikeC4 source of the system model, with a
+container for each directory that has a package manifest or a Dockerfile and for
+each service of a compose file. It takes only --write and --json. --write writes
+<model>/model.c4 ([system] model, or docs/system) and stops if the folder has a
+source or the file exists. Exit codes: 0 done, 1 --write refused, 2 usage,
+3 configuration or pin, 4 git or write error.",
     ),
     (
         "import",
@@ -823,6 +830,8 @@ struct Args {
     json: bool,
     /// `--check` of `system build` (ADR 0064).
     check: bool,
+    system: bool,
+    write: bool,
     /// The options of the command line, as written (without a value).
     flags: Vec<String>,
     no_cache: bool,
@@ -944,6 +953,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         all: false,
         json: false,
         check: false,
+        system: false,
+        write: false,
         flags: Vec::new(),
         no_cache: false,
         paths: Vec::new(),
@@ -1029,6 +1040,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
             "-V" | "--version" => a.command = "version".into(),
             "--json" => a.json = true,
             "--check" => a.check = true,
+            "--system" => a.system = true,
+            "--write" => a.write = true,
             "--all" => a.all = true,
             "--lint" => a.lint = true,
             "--staged" => a.staged = true,
@@ -1238,6 +1251,16 @@ fn run(a: Args) -> Result<u8, Fatal> {
     if a.check && a.command != "system" {
         return Err(Fatal::Usage(
             "--check is an option of `system build`".into(),
+        ));
+    }
+    let allowed = ["--system", "--write", "--json", "--no-cache"];
+    if (a.system || a.write)
+        && (a.command != "adopt"
+            || !a.system
+            || !a.flags.iter().all(|f| allowed.contains(&f.as_str())))
+    {
+        return Err(Fatal::Usage(
+            "--system and --write are options of `adopt --system`, which takes only --write and --json".into(),
         ));
     }
     if a.since.is_some() && a.command != "log" {
@@ -1530,7 +1553,7 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
 /// `adopt [--dry-run] [--answers <file>] [--json]` (ADR 0045).
 fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
-    if a.json && !a.dry_run && a.answers.is_none() {
+    if a.json && !a.dry_run && a.answers.is_none() && !a.system {
         return Err(Fatal::Usage(
             "`adopt --json` asks no question, so it needs --answers <file> or --dry-run".into(),
         ));
@@ -1547,6 +1570,9 @@ fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let cfg = repo.load_config()?;
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
+    }
+    if a.system {
+        return system_draft::run(repo, &cfg, a.write, a.json);
     }
     adopt::run(
         repo,

@@ -10,7 +10,7 @@ spec-dna reads a JSON file that LikeC4 exports from the sources, the same way it
 
 ## A first model
 
-Make a folder `docs/system` and write a source in it. Each element that owns code names its paths in the metadata `paths`.
+Make a folder `docs/system` and write a source in it. Each element that owns code names its paths in the metadata `paths`. For a repository that has many parts, a command can write the first draft for you: see [Start with a draft](#start-with-a-draft).
 
 ```text
 specification {
@@ -73,6 +73,97 @@ spec-dna.toml:1: warning SD653 system-unowned-code: no element owns 1 code file 
 ```
 
 Write the file in the `paths` of an element, or put its glob in `[system] ignore`. Run `system build` again after each edit of a source.
+
+## Start with a draft
+
+`spec-dna adopt --system` finds the parts of your repository and prints the draft of a source. It needs no table `[system]`, and it changes no file unless you give `--write`. It reads the files that git tracks or does not ignore. A part is a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod` and others) or a `Dockerfile`, or a service of a compose file in the root. [The command reference](../commands.md#adopt---system) lists the files and the forms of a compose file that it reads.
+
+### Run it
+
+This tree has the directories `api` (with `go.mod`), `web` (with `package.json`) and `worker` (with a `Dockerfile`), and a `compose.yaml` with the services `web`, `api` and `database`. The service `database` has an image and no build.
+
+```sh
+spec-dna adopt --system
+```
+
+```text
+// Draft of the system model. `spec-dna adopt --system` wrote it.
+// A person must edit it: check each title, each path and each description.
+// The draft draws no relation. Comments in the model list what the command found.
+
+specification {
+    element system
+    element container
+}
+
+model {
+    shop = system 'shop' {
+        api = container 'api' {
+            metadata {
+                paths 'api/**'
+            }
+        }
+        web = container 'web' {
+            metadata {
+                paths 'web/**'
+            }
+        }
+        worker = container 'worker' {
+            metadata {
+                paths 'worker/**'
+            }
+        }
+        // image: postgres:16
+        database = container 'database'
+    }
+
+    // Relations that the command found. Remove the `//` of a line that is true:
+    // shop.api -> shop.database 'depends_on in compose.yaml'
+    // shop.web -> shop.api 'depends_on in compose.yaml'
+}
+
+views {
+    view index {
+        include *
+    }
+    view containers of shop {
+        include *
+    }
+}
+```
+
+### Read it
+
+The command finds the parts and not their meaning. Each container has the name of its directory as its title, and it has no description. A part that the command does not find is missing, and a directory that is not a part can be there. The draft draws no relation. The comment lines in the block `model` show the relations that the command found in a `depends_on` of the compose file, in the dependencies between the `package.json` files, and in the `path` dependencies of the `Cargo.toml` files. Each one is a guess for you to confirm. A relation of another source, such as a `go.mod`, is not there.
+
+### Write it
+
+The option `--write` writes the draft to `docs/system/model.c4`, or to `model.c4` in `[system] model`. It stops with exit code 1 and changes no file if that folder has a `.c4` or `.likec4` source already, or if `model.c4` exists. It never replaces a file. Edit the file. Remove the `//` of each relation that is true: the line is then a relation of the model. Add a description to each element.
+
+```sh
+spec-dna adopt --system --write
+```
+
+### Add the table
+
+Add the table to `spec-dna.toml`, in a change with no other file (SD503). The command prints these lines and does not write them.
+
+```toml
+[system]
+likec4 = "1.62.0"
+```
+
+### Build
+
+Build the export, as in [A first model](#a-first-model).
+
+```sh
+spec-dna system build
+```
+
+### What the draft does not have
+
+The draft has 1 system and a flat list of containers. It has no component, no relation and no view besides `index` and `containers`. If a directory is below another part, the element of the outer directory owns it, and a comment lists it.
 
 ## The path convention
 
@@ -186,6 +277,6 @@ A document of type `system` ([types](../types.md)) keeps the prose: why the part
 - A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
 - After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
 - spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.
-- Not in this release: a higher class for a change that crosses elements, evidence scopes from elements, and a check of relations against the imports of the code. `init` and `adopt` do not write a first model yet ([issue 348](https://github.com/AlexGavrilov939/spec-dna/issues/348)).
+- Not in this release: a higher class for a change that crosses elements, evidence scopes from elements, and a check of relations against the imports of the code. `init` does not write a first model yet ([issue 348](https://github.com/AlexGavrilov939/spec-dna/issues/348)). `adopt --system` writes a draft of the structure ([Start with a draft](#start-with-a-draft)), and not the relations.
 
 Next: [Upgrade spec-dna](upgrade.md).
