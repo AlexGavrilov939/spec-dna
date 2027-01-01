@@ -79,6 +79,9 @@ jobs:
       - name: Build the system model
         run: target/debug/spec-dna system build
 
+      - name: Check the draft of the system model
+        run: scripts/system-draft-check.sh target/debug/spec-dna
+
       - name: Check this repository
         run: target/debug/spec-dna check --base origin/master
 
