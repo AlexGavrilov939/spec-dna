@@ -850,6 +850,7 @@ An eval is a task with checks that tests the agent setup of a project ([ADR 0008
 [system]
 model = "docs/system"
 likec4 = "1.62.0"
+# command = "tools/likec4"
 export = ".spec-dna/system.json"
 ignore = []
 tracked = false
@@ -858,7 +859,9 @@ tracked = false
 The table names the LikeC4 model of the architecture ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md)). The table is optional: with no table, a tree behaves as before, and `spec-dna system build` stops with exit code 3. The command `spec-dna system build` validates the model with the pinned LikeC4, and writes the JSON export and its stamp. [commands.md](commands.md#system-build) gives the command.
 
 - `model` and `export` are paths relative to the repository root. spec-dna drops a leading `./` and a final `/`. An absolute path, a `..` or `.` segment, a `\` and a `:` are errors (exit code 3).
-- `likec4` is a version. `system build` runs `npx --yes likec4@<version>`. A value that does not start with a digit, or that has another character than letters, digits, `.`, `+` and `-`, is an error (exit code 3).
+- `likec4` is a version. By default, `system build` runs `npx --yes likec4@<version>`. The key is required, also when `command` or `SPEC_DNA_LIKEC4` runs another program: the stamp holds this version. A value that does not start with a digit, or that has another character than letters, digits, `.`, `+` and `-`, is an error (exit code 3).
+- `command` is the program that runs LikeC4. It is optional, and it has no default. Use it when `npx` cannot run LikeC4, for example in a project that pins another Node version in `devEngines` (`npx` stops with `EBADDEVENGINES`), or when LikeC4 runs in a container ([the guide](guides/system-model.md#likec4-in-a-container) gives a script). The value is 1 program, not a command line: spec-dna does not split it, and it starts no shell. A value with a `/` is a path from the root of the repository, or an absolute path. A value with no `/` is a name that the search path (`PATH`) resolves. The program starts in the root of the repository, with no standard input, and it gets the arguments of `likec4`. A value that is not a string, is empty, or has a line break or a NUL byte is an error (exit code 3). A program that cannot start gives exit code 4 and a message that names the key. `init --reconfigure` keeps the key.
+- The program that runs LikeC4 is the first of these: the program that the environment variable `SPEC_DNA_LIKEC4` names, the program of `command`, and `npx --yes likec4@<version>`. `system build` and `system build --check` use the same order ([commands.md](commands.md#system-build)).
 - `ignore` has the form of `change.high-risk-paths`: a glob is not empty, is not absolute, has no `.` or `..` segment and is listed once.
 - With the table, `check` reads the export and its stamp (SD651 and SD652), and compares the code files with the `paths` of the elements (SD653 to SD655). [diagnostics.md](diagnostics.md#the-system-model-sd651-to-sd655) gives the rules. Without `likec4`, `check` does not compare the version of the stamp. A tree with no table gives none of these codes.
 - With the table, `context` names the element that owns a code path ([commands.md](commands.md#the-system-model-of-a-source-file)), and the adapter skill ends with 1 sentence that names `model` ([agents.md](agents.md#instruction-files)). `init --reconfigure` makes `[change] watch-paths` hold a glob of the model folder, in `standard` and `strict` with a policy other than `none`. `init` with no `--reconfigure`, and `upgrade`, never add this glob to `spec-dna.toml`.
