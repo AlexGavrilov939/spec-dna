@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A tracked export and system build --check: spec
 
