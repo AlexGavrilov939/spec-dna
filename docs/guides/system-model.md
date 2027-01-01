@@ -64,7 +64,7 @@ spec-dna system build
 wrote .spec-dna/system.json (3 elements) and .spec-dna/system.json.stamp: likec4 1.62.0, sources 376d2d4738f94b7a, export 5d57004bf017dcb3
 ```
 
-`system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1. `system build` starts LikeC4 2 times: `likec4 validate` fails on a broken model, and `likec4 export json` does not, so the export alone shows no error. To run another program than `npx`, set `[system] command` ([LikeC4 in a container](#likec4-in-a-container)).
+By default, `system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1. `system build` starts LikeC4 2 times: `likec4 validate` fails on a broken model, and `likec4 export json` does not, so the export alone shows no error. To run another program than `npx`, set `[system] command` ([LikeC4 in a container](#likec4-in-a-container)).
 
 Run `check`. If a tracked code file has no owner, it says so.
 
@@ -130,7 +130,7 @@ The export of this script and the export of the LikeC4 of the machine had the sa
 
 ## In CI
 
-By default the export is not in git, so CI makes it before `check`. To commit it, see [CI with a committed export](#ci-with-a-committed-export). The job needs Node 22.24.0 or later.
+By default the export is not in git, so CI makes it before `check`. To commit it, see [CI with a committed export](#ci-with-a-committed-export). The job needs Node 22.24.0 or later, unless `[system] command` or `SPEC_DNA_LIKEC4` names another program.
 
 ```yaml
 - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -157,7 +157,7 @@ Run `spec-dna system build`, and commit `.spec-dna/system.json` and `.spec-dna/s
 Then 2 CI jobs are possible:
 
 - `spec-dna check` reads the export of the clone. It starts no program and needs no Node, so the clone has no SD651.
-- `spec-dna system build --check` needs Node. It runs LikeC4 into a temporary file and compares the elements and the relations with the committed export. It exits with 0 if they are equal, and with 1 and the first difference if not. It proves that the elements and the relations (source, target and title) of the export are those of LikeC4, also if a person edited the export and made its stamp again. It compares no relation kind, no technology of a relation and no view. `check` alone cannot prove this.
+- `spec-dna system build --check` needs Node, unless `[system] command` or `SPEC_DNA_LIKEC4` names another program. It runs LikeC4 into a temporary file and compares the elements and the relations with the committed export. It exits with 0 if they are equal, and with 1 and the first difference if not. It proves that the elements and the relations (source, target and title) of the export are those of LikeC4, also if a person edited the export and made its stamp again. It compares no relation kind, no technology of a relation and no view. `check` alone cannot prove this.
 
 ```yaml
 - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -181,7 +181,7 @@ A document of type `system` ([types](../types.md)) keeps the prose: why the part
 
 ## Limits
 
-- `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` or `[system] command` names it.
+- By default, `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` or `[system] command` names it.
 - A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
 - After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
 - spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.

@@ -571,7 +571,7 @@ spec-dna: system build --check: the element `shop.db` has another value of the f
 
 With `--json`, the command prints 1 object on the standard output, and a difference also prints its line on the standard error. The keys are `ok`, `export`, `likec4`, `elements`, `relations` and `difference`. `elements` and `relations` are the counts of the export on the disk. They are `null` if step 2 stops the command. `difference` is a string, or `null` if `ok` is `true`. A stop of step 1 or step 3 (exit code 3, 4, or 1 for a failed run of LikeC4) prints no object. The exit codes are the codes of the command without `--json`.
 
-`--check` takes no other option than `--json` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` needs Node, as `system build` does. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
+`--check` takes no other option than `--json` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` starts the same program as `system build`, and so it needs Node when the program is `npx`. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
 
 ## context
 
