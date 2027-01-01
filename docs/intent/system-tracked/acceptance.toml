@@ -134,3 +134,12 @@ severity = "note"
 path = "src/diag.rs"
 line = 138
 text = '`check --base origin/master` gives the warning SD910 (reason 9) for this path: the commit d5d4ea86 edits it while the plan was `draft`, and the approval e7b309f2 comes after it. The gate of this repository is `warn`.'
+
+[[follow-up]]
+brief = "256ac4fdeb144e70"
+session = "8cfd163f-5050-411f-a1ad-7a71ec2e627a"
+agent = "unknown"
+tree = "88f01c32d71101c6"
+closes = [3]
+result = "accepted"
+text = 'The diff since da666f2f changes 1 string of src/diag.rs and 4 sentences in 3 pages, and no other code. No code blocker. Proof 1 and 2: `cargo test --test system_tracked` with the real LikeC4 1.62.0 in SPEC_DNA_TEST_LIKEC4: 19 passed, 0 failed, the test of 2 folders included. `cargo test --test reference`: 3 passed. Proof 3: 320 random trees with no key `tracked`, 6,911 pairs of runs of 0.12.0 and this build. Exit code, stdout, stderr and the files after `system build` are equal, except 432 runs of `check` that differ only in the fix text of SD651. An oracle in Python with its own hashes agrees on SD651 and SD652 in 163 trees. Note 3 is fixed: in a clone with a tracked export, `system build --check` gives exit code 0 with no build before it. Notes 2, 4 and 5 are corrected in Markdown files that `paths` does not list, so they are not in `closes`. SIGINT and SIGTERM leave the temporary file, as docs/commands.md:538 now says (SIGHUP also does). With the real LikeC4, a forged relation kind, relation technology or empty views with a new stamp gives exit code 0, and a forged relation title, relation target or element kind gives exit code 1. text: docs/guides/system-model.md:128 says that `--check` compares `no technology`. This is true for a relation and not for an element: a forged `technology` of an element gives exit code 1 and names the field. text: docs/commands.md:534 (`proves that the export on the disk is the export that LikeC4 gives now`) and docs/config.md:866 (`proves that the export is true`) keep the broad claim of note 5. A forged relation kind passes. `check --base origin/master` gives the new warning SD913 for docs/diagnostics.md, which `Files` does not name; the gate is `warn`.'
