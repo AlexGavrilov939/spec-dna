@@ -17,7 +17,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ### Changed
 
-- The fix text of SD652 names the causes that a run shows: the export or the stamp is not UTF-8 text or not valid JSON, has a bad form, cannot be read (for example it is a folder, or you have no permission to read it), or is above 64 MiB. It no longer says that a file is not a regular file.
+- The fix text of SD652 names the causes that a run shows: the export or the stamp is not UTF-8 text or not valid JSON, has a bad form, cannot be read (for example it is a folder, a loop of symbolic links or a file with no permission to read; the text says to remove it first), or is above 64 MiB. It no longer says that a file is not a regular file.
 - The page of the diagnostics lists the extensions that SD653 counts as code and the files that it does not count. The first example of the guide of the system model has the views `index` and `containers of shop`, as `adopt --system` writes them.
 
 ### Fixed

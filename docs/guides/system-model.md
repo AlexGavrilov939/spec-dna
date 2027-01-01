@@ -66,7 +66,7 @@ spec-dna system build
 ```
 
 ```console
-wrote .spec-dna/system.json (3 elements) and .spec-dna/system.json.stamp: likec4 1.62.0, sources 376d2d4738f94b7a, export 5d57004bf017dcb3
+wrote .spec-dna/system.json (3 elements) and .spec-dna/system.json.stamp: likec4 1.62.0, sources 2137f6064d6bd0bf, export ecd6db04a896d6ed
 ```
 
 By default, `system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1. `system build` starts LikeC4 2 times: `likec4 validate` fails on a broken model, and `likec4 export json` does not, so the export alone shows no error. To run another program than `npx`, set `[system] command` ([LikeC4 in a container](#likec4-in-a-container)).

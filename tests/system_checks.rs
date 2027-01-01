@@ -1194,6 +1194,7 @@ fn rule_2_the_fix_text_of_sd652_names_causes_that_a_run_shows() {
     // the limit of 64 MiB, the stamp, the JSON, the object and the element.
     for cause in [
         "cannot be read",
+        "remove that path first",
         "64 MiB",
         "stamp",
         "not valid JSON",
