@@ -169,13 +169,12 @@ with --json, it needs --answers or --dry-run. Exit codes: 0 done or nothing to
 change, 1 a tree that is not clean, a change that cannot be made or a path
 that adopt does not write, 2 usage, 3 configuration, pin or no project, 4 git
 or write error.
-adopt --system prints the draft of a LikeC4 source of the system model: one
-container for each directory with a package manifest or a Dockerfile, and for
-each service of a compose file. It needs no table [system] and takes only
---write and --json. --write writes <model>/model.c4 (<model> is [system] model,
-or docs/system), and stops if the folder has a source or the file exists.
-Exit codes: 0 done, 1 --write refused, 2 usage, 3 configuration or pin, 4 git
-or write error.",
+adopt --system prints the draft of a LikeC4 source of the system model, with a
+container for each directory that has a package manifest or a Dockerfile and for
+each service of a compose file. It takes only --write and --json. --write writes
+<model>/model.c4 ([system] model, or docs/system) and stops if the folder has a
+source or the file exists. Exit codes: 0 done, 1 --write refused, 2 usage,
+3 configuration or pin, 4 git or write error.",
     ),
     (
         "import",
@@ -831,7 +830,6 @@ struct Args {
     json: bool,
     /// `--check` of `system build` (ADR 0064).
     check: bool,
-    /// `--system` and `--write` of `adopt` (ADR 0064).
     system: bool,
     write: bool,
     /// The options of the command line, as written (without a value).
@@ -1255,9 +1253,14 @@ fn run(a: Args) -> Result<u8, Fatal> {
             "--check is an option of `system build`".into(),
         ));
     }
-    if (a.system || a.write) && (a.command != "adopt" || !a.system) {
+    let allowed = ["--system", "--write", "--json", "--no-cache"];
+    if (a.system || a.write)
+        && (a.command != "adopt"
+            || !a.system
+            || !a.flags.iter().all(|f| allowed.contains(&f.as_str())))
+    {
         return Err(Fatal::Usage(
-            "--system and --write are options of `adopt --system`".into(),
+            "--system and --write are options of `adopt --system`, which takes only --write and --json".into(),
         ));
     }
     if a.since.is_some() && a.command != "log" {
@@ -1550,23 +1553,7 @@ fn init(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
 /// `adopt [--dry-run] [--answers <file>] [--json]` (ADR 0045).
 fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     expect_args(a, 0, 0)?;
-    if a.system {
-        if let Some(f) = a
-            .flags
-            .iter()
-            .find(|f| !matches!(f.as_str(), "--system" | "--write" | "--json" | "--no-cache"))
-        {
-            return Err(Fatal::Usage(format!(
-                "`adopt --system` takes `--write` and `--json`, not `{f}`"
-            )));
-        }
-        let cfg = repo.load_config()?;
-        if cfg.pin != VERSION {
-            return Err(pin_mismatch(&cfg));
-        }
-        return system_draft::run(repo, &cfg, a.write, a.json);
-    }
-    if a.json && !a.dry_run && a.answers.is_none() {
+    if a.json && !a.dry_run && a.answers.is_none() && !a.system {
         return Err(Fatal::Usage(
             "`adopt --json` asks no question, so it needs --answers <file> or --dry-run".into(),
         ));
@@ -1583,6 +1570,9 @@ fn adopt_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     let cfg = repo.load_config()?;
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
+    }
+    if a.system {
+        return system_draft::run(repo, &cfg, a.write, a.json);
     }
     adopt::run(
         repo,

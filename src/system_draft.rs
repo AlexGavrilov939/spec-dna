@@ -1,6 +1,5 @@
-//! `adopt --system` (ADR 0064): the candidates of the system model and the draft
-//! of its LikeC4 source. It reads the files that git tracks or does not ignore,
-//! and it changes no file except `<model>/model.c4` with `--write`.
+//! `adopt --system` (ADR 0064): the candidates of the system model and the draft of its
+//! LikeC4 source. It reads the files that git lists, and writes only `<model>/model.c4`.
 
 use crate::config::Config;
 use crate::json::{self, Obj, Value};
@@ -9,17 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MANIFESTS: &str = "package.json Cargo.toml go.mod pyproject.toml pom.xml build.gradle build.gradle.kts composer.json Gemfile Dockerfile";
 const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compose.yml";
-/// The words that LikeC4 1.62.0 refuses as an id: the result of `likec4 validate` on each
-/// word of its grammar. An id has lower case letters only, so a word with a capital is no entry.
+/// The words that LikeC4 1.62.0 refuses as an id (`likec4 validate` on each word of its
+/// grammar). An id has lower case letters only, so no word with a capital is here.
 const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba shape size sizing specification style summary tag tail technology this title true variant view views where with";
 const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments after the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
 
-fn listed(words: &str, word: &str) -> bool {
-    words.split(' ').any(|w| w == word)
-}
-
-/// One element of kind `container`. `dir` is `None` for a service that has an image
-/// and no build.
+/// A container. `dir` is `None` for a service that has an image and no build.
 #[derive(Default)]
 struct Cand {
     id: String,
@@ -29,7 +23,6 @@ struct Cand {
     sources: BTreeSet<String>,
 }
 
-/// A service of a compose file. `build` is the text of `build` or of its `context`.
 #[derive(Default)]
 struct Service {
     name: String,
@@ -38,27 +31,20 @@ struct Service {
     deps: Vec<String>,
 }
 
-/// A directory that a path of the model can name: no quote, glob character or
-/// control character, and no part that is empty, `.` or `..`.
+/// A directory that a path of the model can name: no quote, glob or control character.
 fn sane(dir: &str) -> bool {
-    let bad = |c: char| c.is_control() || "'\"\\*?[]{}!".contains(c);
-    dir.split('/')
-        .all(|p| !p.is_empty() && p != "." && p != "..")
-        && !dir.chars().any(bad)
+    dir.split('/').all(|p| !matches!(p, "" | "." | ".."))
+        && !dir.contains(|c: char| c.is_control() || "'\"\\*?[]{}!".contains(c))
 }
 
-/// The directory that a build context names, or `None` for a form that is not read.
+/// The directory of a build context, or `None` for a form that is not read.
 fn context(text: &str) -> Option<String> {
     let d = text.trim_start_matches("./").trim_end_matches('/');
     (!text.contains([':', '$', '*', '&']) && sane(d)).then(|| d.to_string())
 }
 
 fn unquote(v: &str) -> &str {
-    let v = v.trim();
-    let quotes = ['"', '\''];
-    v.strip_prefix(quotes)
-        .and_then(|r| r.strip_suffix(quotes))
-        .unwrap_or(v)
+    v.trim().trim_matches(['"', '\''])
 }
 
 /// The services of a compose file. The reader takes the common forms: `build: <dir>`,
@@ -71,15 +57,16 @@ fn compose(text: &str) -> Vec<Service> {
         .filter(|l| !l.trim_start().is_empty() && !l.trim_start().starts_with('#'))
         .map(|l| (l.len() - l.trim_start().len(), l.trim_start()))
         .collect();
-    // The lines at the first deeper indent below the line `i`.
+    // The lines at the first indent below the line `i`. A list can have the indent of its key.
     let kids = |i: usize| -> Vec<usize> {
-        let end = lines[i + 1..]
-            .iter()
-            .take_while(|l| l.0 > lines[i].0)
-            .count();
+        let below =
+            |l: &(usize, &str)| l.0 > lines[i].0 || (l.0 == lines[i].0 && l.1.starts_with("- "));
         let first = lines.get(i + 1).map(|l| l.0);
-        (i + 1..i + 1 + end)
-            .filter(|&j| Some(lines[j].0) == first)
+        (i + 1..)
+            .zip(&lines[i + 1..])
+            .take_while(|(_, l)| below(l))
+            .filter(|(_, l)| Some(l.0) == first)
+            .map(|(j, _)| j)
             .collect()
     };
     let kv = |j: usize| {
@@ -102,7 +89,6 @@ fn compose(text: &str) -> Vec<Service> {
             ..Service::default()
         };
         let props = kids(s);
-        // A merge key or `extends` can bring a build or an image that the reader does not see.
         if props.iter().any(|&p| ["<<", "extends"].contains(&kv(p).0)) {
             continue;
         }
@@ -112,23 +98,16 @@ fn compose(text: &str) -> Vec<Service> {
                 "image" if !v.starts_with(['*', '&', '|', '>', '{', '[', '!']) => {
                     svc.image = Some(v.chars().filter(|c| !c.is_control()).collect());
                 }
-                "build" if v.is_empty() => {
+                "build" => {
                     let ctx = kids(p).into_iter().map(kv).find(|k| k.0 == "context");
-                    svc.build = Some(ctx.map_or("", |k| k.1).to_string());
-                }
-                "build" => svc.build = Some(v.to_string()),
-                "depends_on" if v.is_empty() => {
-                    let item = |c: usize| lines[c].1.strip_prefix("- ").map_or(kv(c).0, unquote);
-                    // The items of a list can have the indent of the key.
-                    let same =
-                        |&j: &usize| lines[j].0 == lines[p].0 && lines[j].1.starts_with("- ");
-                    let mut list = kids(p);
-                    list.extend((p + 1..lines.len()).take_while(|j| same(j)));
-                    svc.deps = list.into_iter().map(|c| item(c).to_string()).collect();
+                    let text = Some(v).filter(|v| !v.is_empty()).or(ctx.map(|k| k.1));
+                    svc.build = Some(text.unwrap_or("").to_string());
                 }
                 "depends_on" => {
-                    let list = v.trim_matches(['[', ']']).split(',');
-                    svc.deps = list.map(|d| unquote(d).to_string()).collect();
+                    let item = |c: usize| lines[c].1.strip_prefix("- ").map_or(kv(c).0, unquote);
+                    let flow = v.trim_matches(['[', ']']).split(',');
+                    let items = flow.chain(kids(p).into_iter().map(item));
+                    svc.deps = items.map(|d| unquote(d).to_string()).collect();
                 }
                 _ => {}
             }
@@ -138,28 +117,25 @@ fn compose(text: &str) -> Vec<Service> {
     out
 }
 
-/// The values of `path = "<dir>"` in the tables of dependencies of a `Cargo.toml`.
+/// The `path = "<dir>"` values in the tables of dependencies of a `Cargo.toml`.
 fn cargo_paths(text: &str) -> Vec<String> {
     let (mut on, mut out) = (false, Vec::new());
     for t in text.lines().map(str::trim).filter(|t| !t.starts_with('#')) {
         if t.starts_with('[') {
             on = t.contains("dependencies");
-            continue;
+        } else if on {
+            let values = t.split(['{', ',']).filter_map(|s| {
+                s.trim()
+                    .strip_prefix("path")?
+                    .trim_start()
+                    .strip_prefix('=')
+            });
+            out.extend(values.map(|v| unquote(v.trim_end_matches('}')).to_string()));
         }
-        let values = t.split(['{', ',']).filter_map(|s| {
-            let rest = s.trim().strip_prefix("path")?;
-            rest.trim_start().strip_prefix('=')
-        });
-        out.extend(
-            values
-                .filter(|_| on)
-                .map(|v| unquote(v.trim().trim_end_matches('}')).to_string()),
-        );
     }
     out
 }
 
-/// The directory `rel` from the directory `base`, or `None` if it leaves the repository.
 fn join(base: &str, rel: &str) -> Option<String> {
     let mut parts: Vec<&str> = base.split('/').collect();
     for p in rel.split('/').filter(|p| !p.is_empty() && *p != ".") {
@@ -172,64 +148,46 @@ fn join(base: &str, rel: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The id of an element: lower case ASCII letters, digits and `_`, a letter first,
-/// and not a reserved word.
+/// An id has lower case ASCII letters, digits and `_`, starts with a letter, and is no reserved word.
 fn make_id(name: &str) -> String {
-    let mut id = String::new();
-    for c in name.chars().map(|c| c.to_ascii_lowercase()) {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            id.push(c);
-        } else if !id.ends_with('_') {
-            id.push('_');
-        }
-    }
-    let id = id.trim_matches('_');
-    let mut id = match id.chars().next() {
-        Some(c) if c.is_ascii_lowercase() => id.to_string(),
-        Some(_) => format!("app_{id}"),
+    let flat = name
+        .to_ascii_lowercase()
+        .replace(|c: char| !c.is_ascii_alphanumeric(), " ");
+    let id = flat.split_whitespace().collect::<Vec<_>>().join("_");
+    let id = match id.chars().next() {
+        Some(c) if c.is_ascii_digit() => format!("app_{id}"),
+        Some(_) => id,
         None => "app".to_string(),
     };
-    if listed(RESERVED, &id) {
-        id.push('_');
-    }
-    id
+    let reserved = RESERVED.split(' ').any(|w| w == id);
+    id + if reserved { "_" } else { "" }
 }
 
-/// A string of LikeC4 in single quotes.
 fn quote(s: &str) -> String {
-    let mut out = String::from("'");
-    for c in s.chars().filter(|c| !c.is_control()) {
-        out.extend((c == '\'' || c == '\\').then_some('\\'));
-        out.push(c);
-    }
-    out + "'"
+    let body = s
+        .replace(|c: char| c.is_control(), "")
+        .replace('\\', "\\\\");
+    format!("'{}'", body.replace('\'', "\\'"))
 }
 
-/// A relation to confirm: the id of the source, the id of the target and the reason.
 type Rel = (String, String, String);
 
-/// The candidates, the relations to confirm and the directories inside another
-/// candidate. `files` are the paths of the listing, and `read` gives a text.
 fn find(
     files: &[String],
     read: &dyn Fn(&str) -> Option<String>,
 ) -> (Vec<Cand>, BTreeSet<Rel>, Vec<String>) {
     let mut dirs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for f in files {
-        if let Some((d, _)) = f
-            .rsplit_once('/')
-            .filter(|(d, n)| listed(MANIFESTS, n) && sane(d))
-        {
+        let (d, n) = f.rsplit_once('/').unwrap_or(("", f));
+        if MANIFESTS.split(' ').any(|m| m == n) && sane(d) {
             dirs.entry(d.to_string()).or_default().insert(f.clone());
         }
     }
     let mut services = Vec::new();
     for file in COMPOSE.split(' ').filter(|c| files.iter().any(|f| f == c)) {
-        services.extend(
-            compose(&read(file).unwrap_or_default())
-                .into_iter()
-                .map(|s| (file, s)),
-        );
+        for s in compose(&read(file).unwrap_or_default()) {
+            services.push((file, s));
+        }
     }
     for (file, s) in &services {
         let under = |d: &String| files.iter().any(|f| f.starts_with(&format!("{d}/")));
@@ -257,10 +215,9 @@ fn find(
     }
     services.sort_by(|a, b| a.1.name.cmp(&b.1.name));
     for (file, s) in &services {
-        let (None, Some(image)) = (&s.build, &s.image) else {
-            continue;
-        };
-        if !cands.iter().any(|c| c.dir.is_none() && c.title == s.name) {
+        if let (None, Some(image)) = (&s.build, &s.image)
+            && !cands.iter().any(|c| c.dir.is_none() && c.title == s.name)
+        {
             cands.push(Cand {
                 title: s.name.clone(),
                 image: Some(image.clone()),
@@ -273,10 +230,9 @@ fn find(
     for c in &mut cands {
         let base = make_id(&c.title);
         c.id = base.clone();
-        for n in 2.. {
-            if used.insert(c.id.clone()) {
-                break;
-            }
+        let mut n = 1;
+        while !used.insert(c.id.clone()) {
+            n += 1;
             c.id = format!("{base}_{n}");
         }
     }
@@ -310,49 +266,45 @@ fn find(
             .contains(&path)
             .then(|| read(&path).map(|t| (path, t)))?
     };
-    let packages: Vec<Option<(String, Value)>> = (0..cands.len())
-        .map(|i| manifest(i, "package.json").and_then(|(p, t)| Some((p, json::parse(&t).ok()?))))
+    let pkg = |i: usize| {
+        let (path, text) = manifest(i, "package.json")?;
+        Some((path, json::parse(&text).ok()?))
+    };
+    let names: BTreeMap<String, usize> = (0..cands.len())
+        .filter_map(|i| Some((pkg(i)?.1.get("name").as_str()?.to_string(), i)))
         .collect();
-    let named = packages.iter().enumerate();
-    let names: BTreeMap<&str, usize> = named
-        .clone()
-        .filter_map(|(i, p)| Some((p.as_ref()?.1.get("name").as_str()?, i)))
-        .collect();
-    for (i, (path, v)) in named.filter_map(|(i, p)| Some((i, p.as_ref()?))) {
-        for key in ["dependencies", "devDependencies"] {
-            if let Value::Obj(deps) = v.get(key) {
-                deps.iter().for_each(|(d, _)| {
-                    add(
-                        i,
-                        names.get(d.as_str()).copied(),
-                        format!("dependency in {path}"),
-                    )
-                });
+    for (i, c) in cands.iter().enumerate() {
+        for (path, v) in pkg(i).into_iter() {
+            for key in ["dependencies", "devDependencies"] {
+                if let Value::Obj(deps) = v.get(key) {
+                    for (d, _) in deps {
+                        add(i, names.get(d).copied(), format!("dependency in {path}"));
+                    }
+                }
             }
         }
-    }
-    for (i, c) in cands.iter().enumerate() {
-        let Some((path, text)) = manifest(i, "Cargo.toml") else {
-            continue;
-        };
-        for p in cargo_paths(&text) {
-            add(
-                i,
-                join(c.dir.as_deref().unwrap_or(""), &p).and_then(|d| at(&d)),
-                format!("path dependency in {path}"),
-            );
+        for (path, text) in manifest(i, "Cargo.toml").into_iter() {
+            for p in cargo_paths(&text) {
+                let dir = join(c.dir.as_deref().unwrap_or(""), &p);
+                add(
+                    i,
+                    dir.and_then(|d| at(&d)),
+                    format!("path dependency in {path}"),
+                );
+            }
         }
     }
     (cands, rels, nested)
 }
 
-/// The text of the source, and the list of the candidates as JSON.
 fn draft(repo: &Repo, files: &[String]) -> (String, String) {
     let (cands, rels, nested) = find(files, &|p| std::fs::read_to_string(repo.root.join(p)).ok());
     let folder = repo
         .root
         .file_name()
-        .map_or(String::new(), |n| n.to_string_lossy().into_owned());
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
     let sys = make_id(&folder);
     let empty = cands.is_empty();
     let mut t = format!(
@@ -385,25 +337,19 @@ fn draft(repo: &Repo, files: &[String]) -> (String, String) {
     t += &format!(
         "\nviews {{\n    view index {{\n        include *\n    }}\n    view containers of {sys} {{\n        include *\n    }}\n}}\n"
     );
-    let sources = |c: &Cand| c.sources.iter().cloned().collect::<Vec<_>>();
     let list = cands.iter().map(|c| {
-        Obj::new()
+        let sources = c.sources.iter().cloned().collect::<Vec<_>>();
+        let o = Obj::new()
             .str("id", &c.id)
-            .opt_str("path", c.dir.as_deref())
-            .strs("sources", &sources(c))
-            .end()
+            .opt_str("path", c.dir.as_deref());
+        o.strs("sources", &sources).end()
     });
     (t, json::array(list))
 }
 
-/// `adopt --system [--write] [--json]`.
 pub fn run(repo: &Repo, cfg: &Config, write: bool, json: bool) -> Result<u8, Fatal> {
-    let model = cfg
-        .system
-        .as_ref()
-        .map_or("docs/system", |s| s.model.as_str());
+    let model = cfg.system.as_ref().map_or("docs/system", |s| &s.model[..]);
     let ls = |specs: &[String]| repo.git.list_worktree(specs).map_err(Fatal::Io);
-    // A file that is deleted or is a link is no file of the tree.
     let present =
         |p: &String| std::fs::symlink_metadata(repo.root.join(p)).is_ok_and(|m| m.is_file());
     let files: Vec<String> = ls(&[])?.into_iter().filter(present).collect();
@@ -411,10 +357,9 @@ pub fn run(repo: &Repo, cfg: &Config, write: bool, json: bool) -> Result<u8, Fat
     let target = format!("{model}/model.c4");
     if write {
         crate::mv::refuse_links(repo, "adopt --system", [target.as_str()])?;
-        let source = ls(&[format!(":(literal){model}")])?;
-        let source = source
-            .into_iter()
-            .find(|p| (p.ends_with(".c4") || p.ends_with(".likec4")) && present(p));
+        let listed = ls(&[format!(":(literal){model}")])?;
+        let is_source = |p: &&String| (p.ends_with(".c4") || p.ends_with(".likec4")) && present(p);
+        let source = listed.iter().find(is_source).cloned();
         let taken = std::fs::symlink_metadata(repo.root.join(&target)).is_ok();
         if let Some(p) = source.or(taken.then(|| target.clone())) {
             return Err(Fatal::Refused(format!(
@@ -424,11 +369,13 @@ pub fn run(repo: &Repo, cfg: &Config, write: bool, json: bool) -> Result<u8, Fat
         crate::mv::write_checked(repo, "adopt --system", &target, &text)?;
     }
     if json {
-        let o = Obj::new()
-            .str("model", model)
-            .str("draft", &text)
-            .bool("written", write);
-        println!("{}", o.raw("candidates", &candidates).end());
+        let o = Obj::new().str("model", model).str("draft", &text);
+        println!(
+            "{}",
+            o.bool("written", write)
+                .raw("candidates", &candidates)
+                .end()
+        );
     } else {
         print!("{text}");
     }
