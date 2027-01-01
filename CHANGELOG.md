@@ -10,7 +10,7 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 - The option `spec-dna system build --check`. It runs LikeC4 into a temporary file, compares the elements and the relations with the export on disk, and exits with 1 and the first difference if they differ. It changes no file.
 - The key `[system] command`: the program that runs LikeC4. It is 1 program, not a command line: spec-dna does not split it and starts no shell. A value with a `/` is a path from the root of the repository, and a value with no `/` is a name on `PATH`. `system build` and `system build --check` start the program of `SPEC_DNA_LIKEC4`, else the program of `command`, else `npx --yes likec4@<version>`. A program that cannot start gives exit code 4 and a message that names the key or the variable. `init --reconfigure` keeps the key.
 - The note of `system build` when `npx` fails with `EBADDEVENGINES` (the project pins another Node version in `devEngines`). It follows the output of `npx`, names the key `[system] command`, and leaves the exit code at 1.
-- The section "LikeC4 in a container" in the guide of the system model, with a script of 6 lines that runs LikeC4 in Docker.
+- The section "LikeC4 in a container" in the guide of the system model, with a script of 7 lines that runs LikeC4 in Docker.
 
 ## [0.12.0] - 2026-12-31
 

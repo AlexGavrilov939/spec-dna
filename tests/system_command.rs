@@ -554,13 +554,14 @@ fn rule_4_no_message_for_another_runner_or_another_output() {
 }
 
 #[test]
-fn rule_2_the_key_adds_nothing_to_a_tree_that_does_not_use_it() {
+fn rule_5_the_message_of_a_failed_start_of_npx_is_that_of_0_12_0() {
     // With no key, the message of a failed start is that of 0.12.0.
     let t = tree("");
     let empty = t.home.dir.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let usr = Path::new("/usr/bin");
     if !usr.join("git").exists() || usr.join("npx").exists() {
+        eprintln!("skipped: /usr/bin has no `git`, or it has an `npx`");
         return;
     }
     let both = std::env::join_paths([empty.as_path(), usr]).unwrap();
@@ -593,9 +594,14 @@ fn rule_4_the_real_npx_refusal_gets_the_message() {
         "package.json",
         r#"{"name":"shop","private":true,"devEngines":{"runtime":{"name":"node","version":"^12.0.0","onFail":"error"}}}"#,
     );
-    let (code, out, err) = t.build(None, None);
+    // Offline, a `npm` that does not read `devEngines` fails at once and loads nothing.
+    let (code, out, err) = t.repo.run_env(
+        &["system", "build"],
+        &[("npm_config_offline", "true")],
+        &["SPEC_DNA_LIKEC4"],
+    );
     if !err.contains("EBADDEVENGINES") {
-        // An old `npm` does not read `devEngines`. Do not fetch LikeC4 again.
+        // An old `npm` does not read `devEngines`.
         eprintln!("skipped: this `npx` does not refuse the `devEngines`: {code} {err}");
         return;
     }

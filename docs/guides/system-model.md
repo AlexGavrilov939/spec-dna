@@ -124,7 +124,7 @@ The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-a
 - Use `pwd -P`, not `$PWD`. spec-dna gives `-o` the real path of the repository. The script with `pwd -P` worked from the root, from a sub-folder and from a path with a symbolic link. The script with `$PWD` worked from the root and from a sub-folder, and it failed from a path with a symbolic link: LikeC4 exited with 1.
 - `--user` makes the container run as you, not as root (`id -u` gave 0 without the flag). With `--user`, the container needs `-e HOME=/tmp`: without it, `npx` could not write its folder `/.npm`, and the run exited with 1.
 - The version in the script must be equal to `[system] likec4`. spec-dna writes the value of `likec4` in the stamp, and it does not read the script.
-- The container loads LikeC4 at each start, so the build needs the network. The 2 starts of `system build` took about 1 minute.
+- The 2 starts of `system build` with this script took about 1 minute in this run.
 
 The export of this script and the export of the LikeC4 of the machine had the same bytes for the same model. `spec-dna system build --check` gave exit 0 in both directions: an export that the container made, checked with the machine, and the reverse.
 
