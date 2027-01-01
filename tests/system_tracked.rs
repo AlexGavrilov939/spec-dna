@@ -373,12 +373,12 @@ fn rule_5_an_equal_export_gives_exit_code_0_and_changes_no_file() {
     let log = t.log();
     assert_eq!(log.len(), 4, "{log:?}");
     assert_eq!(log[2], "validate docs/system");
-    let tmp = format!("/.spec-dna/.spec-dna-system-");
+    let tmp = "/.spec-dna/.spec-dna-system-";
     let args = log[3]
         .strip_prefix("export json --skip-layout -o ")
         .unwrap();
     let (file, model) = args.rsplit_once(' ').unwrap();
-    assert!(file.contains(&tmp) && file.ends_with(".json"), "{file}");
+    assert!(file.contains(tmp) && file.ends_with(".json"), "{file}");
     assert_eq!(model, "docs/system");
     // The option needs no `tracked`.
     let t = tree("[system]\nlikec4 = \"1.62.0\"\n");
@@ -399,9 +399,12 @@ fn rule_5_no_likec4_stops_with_exit_code_3_before_any_run() {
     assert_eq!(t.check(&[]).0, 3);
 }
 
+/// A case: its name, an edit of the tree, and a word of the message.
+type Case = (&'static str, fn(&Tree), &'static str);
+
 #[test]
 fn rule_5_a_stale_or_unreadable_export_stops_before_likec4_starts() {
-    let cases: [(&str, fn(&Tree), &str); 6] = [
+    let cases: [Case; 6] = [
         (
             "no export",
             |t| std::fs::remove_file(t.repo.dir.join(EXPORT)).unwrap(),
