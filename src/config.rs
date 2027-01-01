@@ -219,6 +219,8 @@ pub struct System {
     pub export: String,
     /// Globs of the code that SD653 skips.
     pub ignore: Vec<String>,
+    /// True if git tracks the export and the stamp (ADR 0064).
+    pub tracked: bool,
 }
 
 impl Default for System {
@@ -228,6 +230,7 @@ impl Default for System {
             likec4: None,
             export: ".spec-dna/system.json".to_string(),
             ignore: Vec::new(),
+            tracked: false,
         }
     }
 }
@@ -263,12 +266,18 @@ impl System {
             ));
         }
         let ignore = globs_value("system", "ignore", &f.opt_strs("ignore")?)?;
+        let tracked = match f.take("tracked") {
+            None => false,
+            Some(Value::Boolean(b)) => *b,
+            Some(_) => return Err("`system.tracked` must be a boolean".into()),
+        };
         f.done()?;
         Ok(System {
             model,
             likec4,
             export,
             ignore,
+            tracked,
         })
     }
 }

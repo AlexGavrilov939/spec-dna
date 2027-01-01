@@ -258,7 +258,7 @@ was the same at the end, and that a process wrote the report during the run.",
     ),
     (
         "system",
-        "system build [--json]",
+        "system build [--json] [--check]",
         "system build runs the pinned LikeC4 on the model of [system] model (default
 docs/system) and writes its JSON export and its stamp. It runs `likec4
 validate <model>` and then `likec4 export json --skip-layout -o <file>
@@ -271,9 +271,20 @@ holds the hash of the sources (the .c4 and .likec4 files and likec4.config.json
 under the model that git tracks or does not ignore), the version of
 [system] likec4 and the hash of the export bytes. It prints the paths, the
 hashes and the count of elements, and it warns if git does not ignore the
-export. It never edits .gitignore. Exit codes: 0 built, 1 a run of LikeC4 failed
-or the export is not valid, so nothing changed, 2 usage, 3 configuration (also
-no [system] likec4), 4 a file or git error, or a command that cannot start.",
+export. It never edits .gitignore. With [system] tracked = true it replaces an
+export that git tracks, and it warns if git ignores the export. Exit codes: 0
+built, 1 a run of LikeC4 failed or the export is not valid, so nothing changed,
+2 usage, 3 configuration (also no [system] likec4), 4 a file or git error, or a
+command that cannot start.
+
+system build --check changes no file. It reads the export as `check` does, runs
+the same 2 steps of LikeC4 into a temporary file, and compares the elements
+(all fields) and the relations (source, target, title) of the 2 exports. It
+prints one line and exits with 0 if they are equal, and with 1 and the first
+difference on the standard error if not (also if the export is stale or
+unreadable). The ids of the relations are not compared. With --json it prints
+the object ok, export, likec4, elements, relations, difference. It takes no
+other option than --json.",
     ),
     (
         "context",
@@ -807,6 +818,10 @@ struct Args {
     head: Option<String>,
     all: bool,
     json: bool,
+    /// `--check` of `system build` (ADR 0064).
+    check: bool,
+    /// The options of the command line, as written (without a value).
+    flags: Vec<String>,
     no_cache: bool,
     paths: Vec<String>,
     budget: Option<u32>,
@@ -925,6 +940,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
         head: None,
         all: false,
         json: false,
+        check: false,
+        flags: Vec::new(),
         no_cache: false,
         paths: Vec::new(),
         budget: None,
@@ -1001,10 +1018,14 @@ fn parse_args(raw: Vec<String>) -> Result<Args, Fatal> {
                 .or_else(|| it.next())
                 .ok_or_else(|| Fatal::Usage(format!("{name} needs a value")))
         };
+        if flag.starts_with('-') && flag.len() > 1 {
+            a.flags.push(flag.clone());
+        }
         match flag.as_str() {
             "-h" | "--help" => a.help = true,
             "-V" | "--version" => a.command = "version".into(),
             "--json" => a.json = true,
+            "--check" => a.check = true,
             "--all" => a.all = true,
             "--lint" => a.lint = true,
             "--staged" => a.staged = true,
@@ -1210,6 +1231,11 @@ fn run(a: Args) -> Result<u8, Fatal> {
             }
             None => Err(Fatal::Usage(format!("unknown command `{name}`"))),
         };
+    }
+    if a.check && a.command != "system" {
+        return Err(Fatal::Usage(
+            "--check is an option of `system build`".into(),
+        ));
     }
     if a.since.is_some() && a.command != "log" {
         return Err(Fatal::Usage("--since is an option of `log`".into()));
@@ -2981,6 +3007,9 @@ fn system_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
     }
+    if a.check {
+        return system_check_cmd(repo, a, &cfg);
+    }
     let b = system::build(repo, &cfg)?;
     if a.json {
         println!(
@@ -2998,6 +3027,48 @@ fn system_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         println!(
             "wrote {} ({} elements) and {}: likec4 {}, sources {}, export {}",
             b.export, b.elements, b.stamp, b.likec4, b.sources, b.export_hash
+        );
+    }
+    Ok(0)
+}
+
+/// `system build --check` (ADR 0064): 0 if the export on the disk is the export
+/// of LikeC4, else 1 with the first difference on the standard error.
+fn system_check_cmd(repo: &Repo, a: &Args, cfg: &config::Config) -> Result<u8, Fatal> {
+    if let Some(f) = a
+        .flags
+        .iter()
+        .find(|f| !matches!(f.as_str(), "--check" | "--json" | "--no-cache"))
+    {
+        return Err(Fatal::Usage(format!(
+            "`system build --check` takes no option `{f}`; it takes `--json`"
+        )));
+    }
+    let c = system::check(repo, cfg)?;
+    let count = |n: Option<usize>| n.map_or("null".to_string(), |n| n.to_string());
+    if a.json {
+        println!(
+            "{}",
+            Obj::new()
+                .bool("ok", c.difference.is_none())
+                .str("export", &c.export)
+                .str("likec4", &c.likec4)
+                .raw("elements", &count(c.elements))
+                .raw("relations", &count(c.relations))
+                .opt_str("difference", c.difference.as_deref())
+                .end()
+        );
+    }
+    if let Some(d) = c.difference {
+        return Err(Fatal::Refused(format!("system build --check: {d}")));
+    }
+    if !a.json {
+        println!(
+            "{} is true: LikeC4 {} gives the same {} elements and {} relations",
+            c.export,
+            c.likec4,
+            count(c.elements),
+            count(c.relations)
         );
     }
     Ok(0)

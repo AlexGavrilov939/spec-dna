@@ -310,7 +310,7 @@
           "pattern": "^[0-9][0-9A-Za-z.+-]*$"
         },
         "export": {
-          "description": "The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. Git must not track them. It follows the rules of `templates.dir`. Default: `.spec-dna/system.json`.",
+          "description": "The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. With `tracked = false`, git must not track them. It follows the rules of `templates.dir`. Default: `.spec-dna/system.json`.",
           "type": "string",
           "pattern": "^[^/\\\\:][^\\\\:]*$",
           "default": ".spec-dna/system.json"
@@ -318,6 +318,11 @@
         "ignore": {
           "description": "Globs from the repository root of the code that SD653 skips. Default: empty.",
           "$ref": "#/$defs/globs"
+        },
+        "tracked": {
+          "description": "True: git tracks the export and its stamp (ADR 0064). `system build` then replaces them, and it warns if git ignores one of them. `check` reads them in any clone and starts no program. Default: false.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
