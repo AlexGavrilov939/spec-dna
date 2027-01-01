@@ -1,0 +1,96 @@
+format = 2
+change = "system-command"
+scope = ["CHANGELOG.md", "docs/commands.md", "docs/config.md", "docs/guides/system-model.md", "schema/spec-dna.schema.json"]
+paths = ["src/config.rs", "src/main.rs", "src/system.rs", "tests/system_command.rs"]
+tree = "63e46da1638f2f21"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "3daf6b8c843f90ce"
+session = "a5cd699c-05ea-4e88-b65e-fb7eff5726ce"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: `cargo test --test system_command` passed 16 of 16. The files `system_build` and `reference` passed too."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: 320 random trees with no key `command`, 7161 runs of check, status, context, show, next, skill list, system build and init --reconfigure with 0.12.0 and with this build. Exit code, stdout, stderr and the written files were equal after 2 exceptions: the note of rule 4, and the fix text of SD651, which change 1 in master changed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "An oracle in Python computed the hash of the sources and of the export for 125 builds of these trees. Each stamp was equal to it."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: the values `a b`, `a;b`, `$(a)`, a backtick call, `a*`, `?`, `./tools/*`, ` a`, `a `, `~/x`, `$HOME/x`, `-x`, `.`, `..`, `/` and `tools/`, with programs `a` and `b` on PATH. Each gave exit 4 and a message that names the key. No program started, and the old export and stamp stayed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: `../outside` and a link to a program outside the repository start that program, from the root and from a sub-folder. The spec allows an absolute path, and the project owns the table, so this is no way past the gate."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Failing programs, with `system build` and with `--check`: a part of an export and exit 3, no file, bad JSON; and a kill signal with `system build`. Exit 1 or 4 with a cause, the old export and stamp stayed, and no temporary file stayed. The stdout of the program never reached the stdout of spec-dna."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 2: the variable beat the key with `system build` and with `--check`. A program of the key that printed EBADDEVENGINES got no note. `init --reconfigure` kept the key."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 4: the real npx on Node 26.13.1 with devEngines node ^22.0.0. `system build` and `--check` gave the output of npx, then 1 note that names the key, and exit 1. 0.12.0 gave the same output with no note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: the script, cut from the page (7 lines), with Docker 29.7.2, node:24-alpine and LikeC4 1.62.0 on the model of this repository. It built from the root, from a sub-folder and from a path with a link in 44 to 57 s. The export had the bytes of the export of the local LikeC4, and `--check` gave 0 in both directions."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6, the claims of the flags: without HOME, npm could not write /.npm (exit 1). A mount at /work gave exit 1 and no file. `$PWD` worked from the root and failed from a path with a link. The container had uid 0 without --user."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A broken model with the real LikeC4 1.62.0: `validate` exited with 1, and `export json` exited with 0 and wrote a file. Its help has no option that fails."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The script of the page in a repository whose package.json has devEngines node ^22.0.0, 24.1.0 or ^12.0.0: npx in the container (Node 24.24.0) also stopped with EBADDEVENGINES, exit 1. With ^24.0.0 it built."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/guides/system-model.md"
+line = 101
+text = "text: the section says that a script that runs LikeC4 in a container is the answer when devEngines pins another Node version, and it gives the script. The script mounts the repository as the working folder, so npx in the container reads the same package.json. With devEngines node ^22.0.0, 24.1.0 or ^12.0.0 the run stops with the same EBADDEVENGINES (exit 1), and no note follows, because the runner is the key. It works only if the pin accepts the Node of the image. The page does not say this. A run with `npx --yes --force` in the script built the model with the pin ^22.0.0."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/config.md"
+line = 863
+text = "text: the row sends the reader with EBADDEVENGINES to the script of the guide, and the note in src/system.rs (line 432) suggests a container script. Both have the limit of the finding on docs/guides/system-model.md: the container must have a Node that devEngines accepts, or npx refuses there too."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 511
+text = "Limit: spec-dna starts no shell, but on macOS an executable text file with no `#!` line still ran (exit 0), because the process start of the system gives it to sh. The start code is the one that 0.12.0 uses for SPEC_DNA_LIKEC4."

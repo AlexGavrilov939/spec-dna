@@ -305,9 +305,15 @@
           "default": "docs/system"
         },
         "likec4": {
-          "description": "The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has letters, digits, `.`, `+` and `-`. `system build` runs `npx --yes likec4@<version>`. No default: with no version, `system build` stops with exit code 3.",
+          "description": "The pinned version of LikeC4, such as `1.62.0`. It starts with a digit and has letters, digits, `.`, `+` and `-`. `system build` runs `npx --yes likec4@<version>`, unless `SPEC_DNA_LIKEC4` or `command` names a program. No default: with no version, `system build` stops with exit code 3.",
           "type": "string",
           "pattern": "^[0-9][0-9A-Za-z.+-]*$"
+        },
+        "command": {
+          "description": "The program that runs LikeC4. It is one program, not a command line: spec-dna does not split it and starts no shell. A value with a `/` is a path from the repository root, or an absolute path. A value with no `/` is a name for the search path. The environment variable `SPEC_DNA_LIKEC4` comes first, and `npx --yes likec4@<version>` is the default. No default. It is not empty and has no line break and no NUL byte.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\n\\r\\u0000]+$"
         },
         "export": {
           "description": "The path of the JSON export, relative to the repository root. The stamp is `<export>.stamp`. With `tracked = false`, git must not track them. It follows the rules of `templates.dir`. Default: `.spec-dna/system.json`.",

@@ -215,6 +215,9 @@ pub struct System {
     pub model: String,
     /// The pinned version of LikeC4. `None`: the key is absent.
     pub likec4: Option<String>,
+    /// The program that runs LikeC4 (rule 2 of the change `system-command`).
+    /// `None`: the key is absent.
+    pub command: Option<String>,
     /// The path of the JSON export. The stamp is `<export>.stamp`.
     pub export: String,
     /// Globs of the code that SD653 skips.
@@ -228,6 +231,7 @@ impl Default for System {
         System {
             model: "docs/system".to_string(),
             likec4: None,
+            command: None,
             export: ".spec-dna/system.json".to_string(),
             ignore: Vec::new(),
             tracked: false,
@@ -265,6 +269,15 @@ impl System {
                 "`system.likec4`: `{l}` is no version; write a version of LikeC4, such as `1.62.0`"
             ));
         }
+        let command = f.opt_str("command")?;
+        if let Some(c) = &command
+            && (c.is_empty() || c.contains(['\n', '\r', '\0']))
+        {
+            return Err(
+                "`system.command`: write the name or the path of one program, with no line break"
+                    .to_string(),
+            );
+        }
         let ignore = globs_value("system", "ignore", &f.opt_strs("ignore")?)?;
         let tracked = match f.take("tracked") {
             None => false,
@@ -275,6 +288,7 @@ impl System {
         Ok(System {
             model,
             likec4,
+            command,
             export,
             ignore,
             tracked,

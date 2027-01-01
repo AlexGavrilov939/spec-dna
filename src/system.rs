@@ -368,19 +368,42 @@ pub struct Built {
     pub elements: usize,
 }
 
-/// Runs LikeC4 with `args` from the root of the repository. The output of
-/// LikeC4 goes to the standard error, and only if the run fails.
-fn run_likec4(repo: &Repo, version: &str, args: &[&str]) -> Result<(), Fatal> {
-    let (mut cmd, shown) = match std::env::var_os("SPEC_DNA_LIKEC4") {
-        Some(program) => {
-            let shown = program.to_string_lossy().into_owned();
-            (Command::new(program), shown)
-        }
-        None => {
-            let mut c = Command::new("npx");
-            c.args(["--yes", &format!("likec4@{version}")]);
-            (c, format!("npx --yes likec4@{version}"))
-        }
+/// Where the program that runs LikeC4 comes from (rule 2 of the change
+/// `system-command`).
+#[derive(PartialEq)]
+enum Runner {
+    /// The environment variable `SPEC_DNA_LIKEC4`.
+    Variable,
+    /// The key `[system] command`.
+    Key,
+    /// `npx --yes likec4@<version>`.
+    Npx,
+}
+
+/// The text of `npx` when the project pins another Node version.
+const EBADDEVENGINES: &str = "EBADDEVENGINES";
+
+/// Runs LikeC4 with `args` from the root of the repository. The program is the
+/// first of these: the variable `SPEC_DNA_LIKEC4`, the key `[system] command`
+/// and `npx`. The output of LikeC4 goes to the standard error, and only if the
+/// run fails.
+fn run_likec4(repo: &Repo, sys: &System, version: &str, args: &[&str]) -> Result<(), Fatal> {
+    let (mut cmd, shown, runner) = if let Some(program) = std::env::var_os("SPEC_DNA_LIKEC4") {
+        let shown = program.to_string_lossy().into_owned();
+        (Command::new(program), shown, Runner::Variable)
+    } else if let Some(value) = &sys.command {
+        // A value with a `/` is a path from the root, and it is no path from
+        // the folder where the command runs. A value with no `/` is a name.
+        let program = if value.contains('/') {
+            repo.root.join(value)
+        } else {
+            value.into()
+        };
+        (Command::new(program), value.clone(), Runner::Key)
+    } else {
+        let mut c = Command::new("npx");
+        c.args(["--yes", &format!("likec4@{version}")]);
+        (c, format!("npx --yes likec4@{version}"), Runner::Npx)
     };
     let out = cmd
         .args(args)
@@ -388,15 +411,27 @@ fn run_likec4(repo: &Repo, version: &str, args: &[&str]) -> Result<(), Fatal> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| {
-            Fatal::Io(format!(
-                "cannot start `{shown}`: {e}; install Node 22.24.0 or later, or set SPEC_DNA_LIKEC4 to a LikeC4 executable"
-            ))
+            let hint = match runner {
+                Runner::Key => "`[system] command` must name 1 program: a path from the root of the repository, an absolute path, or a name on the search path",
+                _ => "install Node 22.24.0 or later, or set SPEC_DNA_LIKEC4 to a LikeC4 executable",
+            };
+            Fatal::Io(format!("cannot start `{shown}`: {e}; {hint}"))
         })?;
     if out.status.success() {
         return Ok(());
     }
-    eprint!("{}", String::from_utf8_lossy(&out.stdout));
-    eprint!("{}", String::from_utf8_lossy(&out.stderr));
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    eprint!("{stdout}");
+    eprint!("{stderr}");
+    if runner == Runner::Npx && (stdout.contains(EBADDEVENGINES) || stderr.contains(EBADDEVENGINES))
+    {
+        eprintln!(
+            "spec-dna: note: `npx` refused to run LikeC4 because the project pins another Node version (`{EBADDEVENGINES}`); set `[system] command` to a program that runs LikeC4, such as a script that starts it in a container"
+        );
+    }
     let how = match out.status.code() {
         Some(c) => format!("exited with code {c}"),
         None => "was ended by a signal".to_string(),
@@ -419,7 +454,7 @@ fn temp_export(dir: &Path) -> std::path::PathBuf {
 fn run_export(repo: &Repo, sys: &System, version: &str, dir: &Path) -> Result<Vec<u8>, Fatal> {
     let tmp = temp_export(dir);
     let _ = std::fs::remove_file(&tmp);
-    let exported = run_likec4(repo, version, &["validate", &sys.model]).and_then(|()| {
+    let exported = run_likec4(repo, sys, version, &["validate", &sys.model]).and_then(|()| {
         let tmp_arg = tmp.to_string_lossy();
         let args = [
             "export",
@@ -429,7 +464,7 @@ fn run_export(repo: &Repo, sys: &System, version: &str, dir: &Path) -> Result<Ve
             &tmp_arg,
             &sys.model,
         ];
-        run_likec4(repo, version, &args)?;
+        run_likec4(repo, sys, version, &args)?;
         std::fs::read(&tmp).map_err(|e| Fatal::Io(format!("cannot read the export of LikeC4: {e}")))
     });
     let _ = std::fs::remove_file(&tmp);
