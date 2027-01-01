@@ -122,7 +122,9 @@ fn owner_findings(
         }
         let owners = m.owners(path);
         pass.note_owners(&m, &owners, path);
-        let ignored = || sys.ignore.iter().any(|g| glob::matches_scope(g, path));
+        // `init` writes code files (such as `check.sh`) into the folder of the evals.
+        let ignored =
+            || config.in_evals_dir(path) || sys.ignore.iter().any(|g| glob::matches_scope(g, path));
         if owners.is_empty() && is_code_file(path) && !ignored() {
             pass.note_unowned(path);
         }
