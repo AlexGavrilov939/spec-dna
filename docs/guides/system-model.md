@@ -64,7 +64,7 @@ spec-dna system build
 wrote .spec-dna/system.json (3 elements) and .spec-dna/system.json.stamp: likec4 1.62.0, sources 376d2d4738f94b7a, export 5d57004bf017dcb3
 ```
 
-`system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1.
+`system build` needs Node 22.24.0 or later. It starts `npx --yes likec4@1.62.0` (the pinned version), validates the sources, and exports them. A model that LikeC4 refuses writes no export, and the command exits with 1. `system build` starts LikeC4 2 times: `likec4 validate` fails on a broken model, and `likec4 export json` does not, so the export alone shows no error. To run another program than `npx`, set `[system] command` ([LikeC4 in a container](#likec4-in-a-container)).
 
 Run `check`. If a tracked code file has no owner, it says so.
 
@@ -95,6 +95,38 @@ With a fresh export, `context` adds 1 note for a file that an element owns:
 ```
 
 The note names the element with the deepest id that owns the file, its parent, and the elements that it uses and that use it. `--json` has the same data in the key `system` ([context](../commands.md#the-system-model-of-a-source-file)).
+
+## LikeC4 in a container
+
+`npx` cannot run LikeC4 in some projects. A project can pin another Node version in `devEngines`, and then `npx` stops with `EBADDEVENGINES`. Another machine can have no Node. In these cases, set `[system] command` to a script that runs LikeC4 in a container. The variable `SPEC_DNA_LIKEC4` takes a script in the same way, and it has priority over the key.
+
+```toml
+[system]
+likec4 = "1.62.0"
+command = "tools/likec4"
+```
+
+The script `tools/likec4` (mode 755):
+
+```sh
+#!/bin/sh
+set -eu
+here=$(pwd -P)
+exec docker run --rm \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$here:$here" -w "$here" \
+  node:24-alpine npx --yes likec4@1.62.0 "$@"
+```
+
+The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-alpine` and LikeC4 1.62.0 showed these points:
+
+- The container must mount the repository at the same path as the host (`-v "$here:$here"`). spec-dna gives LikeC4 an absolute path of the host in the argument `-o`. With the repository mounted at `/work`, LikeC4 exited with 1 and wrote no file.
+- Use `pwd -P`, not `$PWD`. spec-dna gives `-o` the real path of the repository. The script with `pwd -P` worked from the root, from a sub-folder and from a path with a symbolic link. The script with `$PWD` worked from the root and from a sub-folder, and it failed from a path with a symbolic link: LikeC4 exited with 1.
+- `--user` makes the container run as you, not as root (`id -u` gave 0 without the flag). With `--user`, the container needs `-e HOME=/tmp`: without it, `npx` could not write its folder `/.npm`, and the run exited with 1.
+- The version in the script must be equal to `[system] likec4`. spec-dna writes the value of `likec4` in the stamp, and it does not read the script.
+- The container loads LikeC4 at each start, so the build needs the network. The 2 starts of `system build` took about 1 minute.
+
+The export of this script and the export of the LikeC4 of the machine had the same bytes for the same model. `spec-dna system build --check` gave exit 0 in both directions: an export that the container made, checked with the machine, and the reverse.
 
 ## In CI
 
@@ -149,7 +181,7 @@ A document of type `system` ([types](../types.md)) keeps the prose: why the part
 
 ## Limits
 
-- `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` names it.
+- `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` or `[system] command` names it.
 - A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
 - After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
 - spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.

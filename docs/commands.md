@@ -143,7 +143,7 @@ spec-dna --help
 spec-dna mv --help                  # the help of one command
 ```
 
-Each command accepts `--json`. spec-dna reads the documents with local `git` commands, and it makes no network call. Only `eval run` and `system build` start a program that can use the network: `claude`, the agent of the Claude Code adapter, and `npx`, which loads LikeC4.
+Each command accepts `--json`. spec-dna reads the documents with local `git` commands, and it makes no network call. Only `eval run` and `system build` start a program that can use the network: `claude`, the agent of the Claude Code adapter, and the program that runs LikeC4 (`npx` by default, which loads LikeC4).
 
 A target is a document id, an alias such as `ADR-12`, `<id>#<anchor or key>`, or a repository path.
 
@@ -502,7 +502,19 @@ The command does these steps, and stops at the first that fails:
 
 A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
 
-The command of LikeC4 is `npx --yes likec4@<version>`. It needs Node 22.24.0 or later. It needs the network, unless LikeC4 is installed. The environment variable `SPEC_DNA_LIKEC4` replaces the whole command with the path of one executable that takes the same arguments. A command that cannot start gives exit code 4.
+The program that runs LikeC4 is the first of these that exists. `system build --check` uses the same order.
+
+1. The program that the environment variable `SPEC_DNA_LIKEC4` names.
+2. The program that `[system] command` names ([config.md](config.md#the-table-system)).
+3. `npx --yes likec4@<version>`. It needs Node 22.24.0 or later. It needs the network, unless LikeC4 is installed.
+
+The program takes the same arguments as `likec4`. The value of the variable or of `command` is 1 program, not a command line: spec-dna does not split it, and it starts no shell. A value of `command` with a `/` is a path from the root of the repository, or an absolute path. A value with no `/` is a name for the search path. The program starts in the root of the repository, with no standard input. The key `likec4` stays required, and the stamp holds its value, whichever program runs.
+
+The command starts the program 2 times, because `likec4 export json` has no option that fails on a model with errors: with LikeC4 1.62.0 it exits with 0 on such a model, and `likec4 validate` exits with 1. `--check` starts the program 2 times in the same way.
+
+A program that cannot start gives exit code 4. The message names the source: the variable `SPEC_DNA_LIKEC4` or the key `[system] command`.
+
+If `npx` is the program and the run fails, and the output of `npx` has the text `EBADDEVENGINES`, spec-dna adds 1 note to the standard error after that output. The text comes when the project pins another Node version in `devEngines`. The note says that `npx` refused to run LikeC4 for this reason, and it names the key `[system] command`. The exit code stays 1. With a program of the variable or of `command`, spec-dna adds no note. The guide shows how to run LikeC4 in a container ([LikeC4 in a container](guides/system-model.md#likec4-in-a-container)).
 
 The stamp is the file `<export>.stamp`:
 
@@ -514,7 +526,7 @@ export 9c1b7e0d4a113f2a
 ```
 
 - `sources` is the hash of the sources: the files below `[system] model` with the extension `.c4` or `.likec4`, and each file named `likec4.config.json`, that git tracks or does not ignore. The text that it hashes is the line `spec-dna-system 1`, then one line `<path> <hash of the bytes>` for each source, sorted by path.
-- `likec4` is the version of the table, also when `SPEC_DNA_LIKEC4` runs another one.
+- `likec4` is the version of the table, also when `SPEC_DNA_LIKEC4` or `[system] command` runs another one.
 - `export` is the hash of the bytes of the export.
 
 The output is one line: the export, the number of elements, the stamp and the 3 values of the stamp. With `--json`, the output has `export` and `stamp` (the paths), `likec4`, `sources`, `export_hash` and `elements`. `elements` is the number of keys of the object `elements` of the export. The command stops with exit code 3 before it runs LikeC4 if git tracks the export or the stamp. It warns on the standard error if git does not ignore them. It never edits `.gitignore`.
