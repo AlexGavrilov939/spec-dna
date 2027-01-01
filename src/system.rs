@@ -226,10 +226,15 @@ fn stale_reason(
 /// bad, the export is bad, the version differs, the export bytes differ, the
 /// sources differ. The error is a failure of git.
 pub fn load_export(repo: &Repo, config: &Config) -> Result<Export, String> {
+    load_with_bytes(repo, config).map(|(export, _)| export)
+}
+
+/// `load_export`, and the bytes of a fresh export (empty for another state).
+fn load_with_bytes(repo: &Repo, config: &Config) -> Result<(Export, Vec<u8>), String> {
     let sys = config.system.clone().unwrap_or_default();
     let (e, s) = (sys.export.as_str(), format!("{}.stamp", sys.export));
-    let stale = |why: String| Ok(Export::Stale(format!("{why}; {BUILD}")));
-    let bad = |path: &str, why: String| Ok(Export::Unreadable(path.to_string(), why));
+    let stale = |why: String| Ok((Export::Stale(format!("{why}; {BUILD}")), Vec::new()));
+    let bad = |path: &str, why: String| Ok((Export::Unreadable(path.to_string(), why), Vec::new()));
     let (bytes, text) = match (read_file(&repo.root, e), read_file(&repo.root, &s)) {
         (Ok(None), _) => return stale(format!("the export `{e}` is missing")),
         (_, Ok(None)) => return stale(format!("the export `{e}` has no stamp `{s}`")),
@@ -247,7 +252,7 @@ pub fn load_export(repo: &Repo, config: &Config) -> Result<Export, String> {
     };
     match stale_reason(repo, &sys, &stamp, &bytes)? {
         Some(why) => stale(why),
-        None => Ok(Export::Fresh(model)),
+        None => Ok((Export::Fresh(model), bytes)),
     }
 }
 
@@ -402,20 +407,53 @@ fn run_likec4(repo: &Repo, version: &str, args: &[&str]) -> Result<(), Fatal> {
     )))
 }
 
+/// The name of the temporary file of an export of LikeC4, in the folder `dir`.
+/// LikeC4 adds `.json` to an output name that has another suffix.
+fn temp_export(dir: &Path) -> std::path::PathBuf {
+    dir.join(format!(".spec-dna-system-{}.json", std::process::id()))
+}
+
+/// Runs `likec4 validate` and `likec4 export json` (steps 4 and 5 of `system
+/// build`), and gives the bytes of the export. The temporary file is in `dir`,
+/// and it is removed at each end.
+fn run_export(repo: &Repo, sys: &System, version: &str, dir: &Path) -> Result<Vec<u8>, Fatal> {
+    let tmp = temp_export(dir);
+    let _ = std::fs::remove_file(&tmp);
+    let exported = run_likec4(repo, version, &["validate", &sys.model]).and_then(|()| {
+        let tmp_arg = tmp.to_string_lossy();
+        let args = [
+            "export",
+            "json",
+            "--skip-layout",
+            "-o",
+            &tmp_arg,
+            &sys.model,
+        ];
+        run_likec4(repo, version, &args)?;
+        std::fs::read(&tmp).map_err(|e| Fatal::Io(format!("cannot read the export of LikeC4: {e}")))
+    });
+    let _ = std::fs::remove_file(&tmp);
+    exported
+}
+
+/// The version of `[system] likec4`. The error is the stop of exit code 3.
+fn pinned_version(sys: &System, what: &str) -> Result<String, Fatal> {
+    sys.likec4.clone().ok_or_else(|| {
+        Fatal::Config(format!(
+            "`spec-dna {what}` needs `[system] likec4` in spec-dna.toml: the version of LikeC4 to run, such as `likec4 = \"1.62.0\"`"
+        ))
+    })
+}
+
 /// Does the steps of `system build` (rule 3 of its spec).
 pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
     let sys = config.system.clone().unwrap_or_default();
-    let Some(version) = sys.likec4.clone() else {
-        return Err(Fatal::Config(
-            "`spec-dna system build` needs `[system] likec4` in spec-dna.toml: the version of LikeC4 to run, such as `likec4 = \"1.62.0\"`"
-                .to_string(),
-        ));
-    };
+    let version = pinned_version(&sys, "system build")?;
     let stamp_rel = format!("{}.stamp", sys.export);
-    // The build writes the export and the stamp, so git must not track them.
+    // Unless the table says `tracked`, the build writes files that git must not track.
     let tracked = repo.git.ls_files().map_err(Fatal::Io)?;
     for path in [sys.export.as_str(), stamp_rel.as_str()] {
-        if tracked.iter().any(|t| t.0 == path) {
+        if !sys.tracked && tracked.iter().any(|t| t.0 == path) {
             return Err(Fatal::Config(format!(
                 "`{path}` is a file that git tracks, and `system build` would replace it; set `[system] export` to a path that git does not track, such as `.spec-dna/system.json`"
             )));
@@ -430,25 +468,8 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
     let full = repo.root.join(&sys.export);
     let dir = full.parent().unwrap_or(&repo.root);
     std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(format!("{}: {e}", sys.export)))?;
-    // LikeC4 adds `.json` to an output name that has another suffix.
-    let tmp = dir.join(format!(".spec-dna-system-{}.json", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let exported = run_likec4(repo, &version, &["validate", &sys.model]).and_then(|()| {
-        let tmp_arg = tmp.to_string_lossy();
-        let args = [
-            "export",
-            "json",
-            "--skip-layout",
-            "-o",
-            &tmp_arg,
-            &sys.model,
-        ];
-        run_likec4(repo, &version, &args)?;
-        std::fs::read(&tmp).map_err(|e| Fatal::Io(format!("cannot read the export of LikeC4: {e}")))
-    });
-    let _ = std::fs::remove_file(&tmp);
-    let bytes = exported?;
-    let elements = count_elements(&bytes)?;
+    let bytes = run_export(repo, &sys, &version, dir)?;
+    let elements = elements_of(&parse_export(&bytes)?).len();
     let text = String::from_utf8_lossy(&bytes);
     let write = |path: &Path, text: &str| {
         crate::mv::write_file(path, text)
@@ -476,7 +497,7 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
         }
         return Err(e);
     }
-    warn_unignored(repo, &[&sys.export, &stamp_rel]);
+    warn_unignored(repo, &[&sys.export, &stamp_rel], sys.tracked);
     Ok(Built {
         export: sys.export,
         stamp: stamp_rel,
@@ -487,15 +508,23 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
     })
 }
 
-/// The number of elements of an export. The export must be JSON with an object
+/// The object `elements` of an export that `parse_export` accepted.
+fn elements_of(root: &Value) -> &[(String, Value)] {
+    match root.get("elements") {
+        Value::Obj(fields) => fields,
+        _ => &[],
+    }
+}
+
+/// Reads the bytes of an export of LikeC4. They must be JSON with an object
 /// `elements`.
-fn count_elements(bytes: &[u8]) -> Result<usize, Fatal> {
+fn parse_export(bytes: &[u8]) -> Result<Value, Fatal> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| Fatal::Refused("the export of LikeC4 is not UTF-8 text".to_string()))?;
     let value = json::parse(text)
         .map_err(|e| Fatal::Refused(format!("the export of LikeC4 is not valid JSON: {e}")))?;
     match value.get("elements") {
-        Value::Obj(fields) => Ok(fields.len()),
+        Value::Obj(_) => Ok(value),
         _ => Err(Fatal::Refused(
             "the export of LikeC4 has no object `elements`; the export and the stamp did not change"
                 .to_string(),
@@ -503,8 +532,17 @@ fn count_elements(bytes: &[u8]) -> Result<usize, Fatal> {
     }
 }
 
-/// Warns if git tracks one of the files, or does not ignore it.
-fn warn_unignored(repo: &Repo, files: &[&str]) {
+/// Warns if git does not ignore one of the files. With `tracked`, it warns
+/// if git ignores one of them, because a clone then has no such file.
+fn warn_unignored(repo: &Repo, files: &[&str], tracked: bool) {
+    if tracked {
+        for f in files.iter().filter(|f| repo.git.is_ignored(f)) {
+            eprintln!(
+                "spec-dna: warning: git ignores `{f}`, so a clone has no such file; remove the rule from `.gitignore`, or set `[system] tracked = false`"
+            );
+        }
+        return;
+    }
     let specs: Vec<String> = files.iter().map(|f| format!(":(literal){f}")).collect();
     let listed = repo.git.list_worktree(&specs).unwrap_or_default();
     if !listed.is_empty() {
@@ -518,6 +556,163 @@ fn warn_unignored(repo: &Repo, files: &[&str]) {
             files[0]
         );
     }
+}
+
+/// What `system build --check` found. The counts are those of the export on
+/// the disk, and they are `None` if it is stale or unreadable.
+pub struct Checked {
+    pub export: String,
+    pub likec4: String,
+    pub elements: Option<usize>,
+    pub relations: Option<usize>,
+    pub difference: Option<String>,
+}
+
+/// Does the steps of `system build --check` (rules 5 and 6 of the change
+/// `system-tracked`). It changes no file of the tree: its one temporary file
+/// is removed at each end.
+pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
+    let sys = config.system.clone().unwrap_or_default();
+    let version = pinned_version(&sys, "system build --check")?;
+    let mut out = Checked {
+        export: sys.export.clone(),
+        likec4: version.clone(),
+        elements: None,
+        relations: None,
+        difference: None,
+    };
+    let (loaded, old) = load_with_bytes(repo, config).map_err(Fatal::Io)?;
+    match loaded {
+        Export::Fresh(m) => {
+            out.elements = Some(m.elements.len());
+            out.relations = Some(m.relations.len());
+        }
+        Export::Stale(why) => {
+            out.difference = Some(why);
+            return Ok(out);
+        }
+        Export::Unreadable(path, why) => {
+            out.difference = Some(format!("`{path}` is unreadable: {why}; {BUILD}"));
+            return Ok(out);
+        }
+    }
+    let stamp_rel = format!("{}.stamp", sys.export);
+    let paths = [sys.export.as_str(), stamp_rel.as_str(), sys.model.as_str()];
+    crate::mv::refuse_links(repo, "system build --check", paths)?;
+    let full = repo.root.join(&sys.export);
+    let dir = full.parent().unwrap_or(&repo.root);
+    // A folder that is not writable stops the command before LikeC4 starts.
+    let tmp = temp_export(dir);
+    std::fs::write(&tmp, b"")
+        .and_then(|()| std::fs::remove_file(&tmp))
+        .map_err(|e| {
+            Fatal::Io(format!(
+                "cannot write in the folder of `{}`: {e}",
+                sys.export
+            ))
+        })?;
+    let fresh = run_export(repo, &sys, &version, dir)?;
+    let (old, fresh) = (parse_export(&old)?, parse_export(&fresh)?);
+    out.difference = difference(&old, &fresh);
+    Ok(out)
+}
+
+/// A value for a message: 1 line, at most 80 characters.
+fn line(s: &str) -> String {
+    let cut = s.chars().take(80);
+    cut.map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Obj(x), Value::Obj(y)) => {
+            let sorted = |o: &[(String, Value)]| {
+                let mut v: Vec<(String, Value)> = o.to_vec();
+                v.sort_by(|p, q| p.0.cmp(&q.0));
+                v
+            };
+            let (x, y) = (sorted(x), sorted(y));
+            x.len() == y.len()
+                && x.iter()
+                    .zip(&y)
+                    .all(|(p, q)| p.0 == q.0 && same(&p.1, &q.1))
+        }
+        (Value::Arr(x), Value::Arr(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+        }
+        _ => a == b,
+    }
+}
+
+/// The first difference of the parts that spec-dna reads (rule 6), or `None`.
+/// `old` is the export on the disk, and `new` is the run of LikeC4.
+fn difference(old: &Value, new: &Value) -> Option<String> {
+    let map = |v: &Value| -> BTreeMap<String, Value> { elements_of(v).iter().cloned().collect() };
+    let (a, b) = (map(old), map(new));
+    let only = a
+        .keys()
+        .chain(b.keys())
+        .filter(|k| a.contains_key(*k) != b.contains_key(*k));
+    let build = "run `spec-dna system build`";
+    if let Some(id) = only.min() {
+        let at = if a.contains_key(id) {
+            "the export on disk"
+        } else {
+            "the run of LikeC4"
+        };
+        return Some(format!(
+            "the element `{}` is only in {at}; {build}",
+            line(id)
+        ));
+    }
+    for (id, x) in &a {
+        if same(x, &b[id]) {
+            continue;
+        }
+        let field = |v: &Value, k: &str| match v {
+            Value::Obj(o) => o.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
+            _ => None,
+        };
+        let keys = |v: &Value| match v {
+            Value::Obj(o) => o.iter().map(|(n, _)| n.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let mut names: Vec<String> = keys(x).into_iter().chain(keys(&b[id])).collect();
+        names.sort();
+        let name = names
+            .into_iter()
+            .find(|k| match (field(x, k), field(&b[id], k)) {
+                (Some(p), Some(q)) => !same(&p, &q),
+                (p, q) => p.is_some() != q.is_some(),
+            });
+        let name = name.unwrap_or_else(|| "(value)".to_string());
+        return Some(format!(
+            "the element `{}` has another value of the field `{}` in the export on disk and in the run of LikeC4; {build}",
+            line(id),
+            line(&name)
+        ));
+    }
+    let (ra, rb) = (
+        relations_of(old.get("relations")),
+        relations_of(new.get("relations")),
+    );
+    if ra.len() != rb.len() {
+        return Some(format!(
+            "the export on disk has {} relations, and the run of LikeC4 gives {}; {build}",
+            ra.len(),
+            rb.len()
+        ));
+    }
+    let show = |r: &(String, String, String)| {
+        format!("`{} -> {}` titled `{}`", line(&r.0), line(&r.1), line(&r.2))
+    };
+    let at = ra.iter().zip(&rb).position(|(x, y)| x != y)?;
+    Some(format!(
+        "the relation {} (in sorted order) is {} in the export on disk and {} in the run of LikeC4; {build}",
+        at + 1,
+        show(&ra[at]),
+        show(&rb[at])
+    ))
 }
 
 #[cfg(test)]

@@ -3551,7 +3551,7 @@ import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
 evidence stamp [--json]
-system build [--json]
+system build [--json] [--check]
 context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
 context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 show <id>[#<anchor>] [--reports]
