@@ -3594,6 +3594,7 @@ This block holds the usage lines of `spec-dna --help`. A test compares it with t
 init [--non-interactive | --answers <file>] [--reconfigure] [--dry-run] [--root <dir>] [--approver <e-mail>]
 upgrade [--dry-run] [--layout [--areas <file>]] [--pin-file <file>]
 adopt [--dry-run] [--answers <file>] [--json]
+adopt --system [--write] [--json]
 import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|research] [--json]
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
