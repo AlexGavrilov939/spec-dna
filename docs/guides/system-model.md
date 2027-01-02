@@ -264,7 +264,9 @@ Then 2 CI jobs are possible:
 - run: spec-dna check --base origin/main
 ```
 
-`--check` does not compare the ids of the relations, because LikeC4 1.62.0 gives other ids for the same sources in another folder. It does not compare the views.
+`--check` does not compare the ids of the relations, because an export of 0.12.1 has other ids than the export that `system build` writes now. It does not compare the views.
+
+`system build` gives each relation an id that depends only on the model, so a build of the same sources in any folder gives the same export and the same stamp, unless the model has a local icon, a relative link that leaves the folder of the model or a view with no name, or an id of LikeC4 has only digits. LikeC4 writes an absolute path for the icon and the link, an id that depends on the folder for the view, and another order of the relations for the id, as in 0.12.1 ([The relation ids](../commands.md#the-relation-ids)). A worktree or a clone with another name does not change the export in a diff. An export of 0.12.1 stays fresh for `check` and `--check` until the next `system build`, which rewrites its relation ids. That diff has this one change ([The relation ids](../commands.md#the-relation-ids)). If an id is also in another place of the export, the build writes the export of LikeC4 as it is and warns.
 
 The stamp holds the hash of the bytes of the sources. A checkout that changes the line ends of the sources (`core.autocrlf`) gives SD651. Pin the line ends of the model folder in `.gitattributes`:
 
@@ -279,7 +281,7 @@ A document of type `system` ([types](../types.md)) keeps the prose: why the part
 ## Limits
 
 - By default, `system build` needs Node 22.24.0 or later. It needs the network (for `npx`), unless LikeC4 is installed and `SPEC_DNA_LIKEC4` or `[system] command` names it.
-- A relation id of LikeC4 changes when the folder changes, so spec-dna never uses it. It reads the source, the target and the title.
+- A relation id of LikeC4 changes when the folder changes. `system build` replaces it with an id that does not depend on the folder, and no check reads it. The absolute path of a local icon or of a link that leaves the folder of the model, the id of a view with no name and the order of the relations when an id of LikeC4 has only digits still change with the folder. A check reads the source, the target and the title.
 - After an edit of a source, SD651 warns until `system build` runs. A source is code to a test report with no scope, so an edit of it can make that report stale (SD614).
 - spec-dna 0.11.0 and older stop with exit code 3 on a `spec-dna.toml` that has the table `[system]`. Pin the version that you run.
 - Not in this release: a higher class for a change that crosses elements, evidence scopes from elements, and a check of relations against the imports of the code. `init` does not write a first model yet ([issue 348](https://github.com/AlexGavrilov939/spec-dna/issues/348)). `adopt --system` writes a draft of the structure ([Start with a draft](#start-with-a-draft)), and not the relations.

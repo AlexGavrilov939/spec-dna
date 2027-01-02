@@ -499,7 +499,8 @@ The command does these steps, and stops at the first that fails:
 4. It runs `likec4 validate <model>`. An exit code other than 0 stops the command with exit code 1. The export alone does not show a broken model.
 5. It runs `likec4 export json --skip-layout -o <temporary file> <model>`. The temporary file is in the folder of the export, and its name ends with `.json`, because LikeC4 adds that suffix to another name. The command removes it at the end.
 6. It reads the temporary file. If it is not JSON, or it has no object `elements`, the command stops with exit code 1.
-7. It writes the export, and then the stamp. If the write of the stamp fails, the command puts the old export back (or removes the new export, if there was none) and exits with code 4.
+7. It gives each relation a stable id ([The relation ids](#the-relation-ids)).
+8. It writes the export, and then the stamp. The stamp holds the hash of the bytes that the command writes. If the write of the stamp fails, the command puts the old export back (or removes the new export, if there was none) and exits with code 4.
 
 A step that fails leaves the old export and the old stamp as they were, also a failed write of the stamp. The output of LikeC4 never goes to the standard output of spec-dna. If LikeC4 fails, spec-dna prints it to the standard error.
 
@@ -542,6 +543,18 @@ The exit codes are:
 - 3: configuration (no `[system] likec4`, a bad value, an export that git tracks (with `tracked` absent or `false`) or that is inside `.git`, or a different pin).
 - 4: a file or git error, or a command that cannot start.
 
+### The relation ids
+
+With LikeC4 1.62.0, the same sources in another folder give other relation ids. The folder can be deeper, it can have a space or another name, or it can be a git worktree. The export differs in these ids only, except in the cases below. Step 7 replaces them, so a build of the same sources in any folder gives the same export and the same stamp. 3 cases are left, and 0.12.1 has them too. LikeC4 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model, so the bytes of such an export, and the id of a relation that has such a link, depend on the folder. LikeC4 gives a view that has no name (`view of x {`) an id such as `view_bg97od` that depends on the folder. If an id of LikeC4 has only digits, JavaScript puts that key first in the object, so the order of the relations, and the new ids of 2 relations with the same text, can depend on the folder. In a run of 30 relations, 2 orders came out in 60 folders.
+
+The new id is the letter `r` and the first 16 hexadecimal digits of the SHA-256 of the text of the relation without its field `id`. The text has no space between its tokens (a space inside a title or a description stays), and its keys keep the order of the export. If 2 or more relations have the same text, the hash also takes a line break and the number of the relation among them, counted from 0 in the order of the export. The command treats the relations of the model and the relations of the deployment in the same way.
+
+The command replaces an id in these places and nowhere else: the key and the field `id` of each relation in the objects `relations` and `deployments.relations`, and each entry of the lists `relations` of the edges of the views. All other bytes stay as LikeC4 wrote them.
+
+If the id of a relation is also in another place of the export, the command cannot know what that place means. It then writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. It does the same if the field `id` of a relation differs from its key, or if a relation is not an object. The line of `upgrade` stays after such a build.
+
+The ids are stable for 1 version of LikeC4. An export of 0.12.1 has other ids. `check` and `system build --check` do not read the ids, so that export stays fresh until the next `system build`. `spec-dna upgrade` says this in 1 line ([Upgrade spec-dna](guides/upgrade.md#the-steps)).
+
 ### system build --check
 
 `system build --check` proves that the elements and the relations (source, target and title) of the export on the disk are those that LikeC4 gives now. It changes no file of the tree. It does these steps, and stops at the first that fails:
@@ -556,7 +569,7 @@ The comparison reads the parts that spec-dna reads:
 - The elements, with all their fields. The order of the keys of an object does not count.
 - The relations, as the sorted triples of source, target and title.
 
-It does not compare the ids of the relations, the views, the project or any other part. LikeC4 1.62.0 gives other relation ids for the same sources in another folder. The first difference is, in this order: an element that only 1 export has (the first id in sorted order); an element with a field that differs (the first id, and the first field in sorted order); a count of relations that differs; the first relation triple that differs. The message names the element and the field, and it does not show a value. A title of a relation is cut to 80 characters.
+It does not compare the ids of the relations, the views, the project or any other part. An export of 0.12.1 has other relation ids than the export of the same sources now ([The relation ids](#the-relation-ids)). The first difference is, in this order: an element that only 1 export has (the first id in sorted order); an element with a field that differs (the first id, and the first field in sorted order); a count of relations that differs; the first relation triple that differs. The message names the element and the field, and it does not show a value. A title of a relation is cut to 80 characters.
 
 If there is no difference, the command prints 1 line on the standard output and exits with 0:
 
