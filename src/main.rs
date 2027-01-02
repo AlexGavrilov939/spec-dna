@@ -307,7 +307,7 @@ the folder has a configuration file of LikeC4 (a file named likec4.config* or
 .likec4*) that is not safe. It is safe only if it is a .json file or
 .likec4rc, its text is valid JSON, and the keys of its top level are all in
 $schema, name, title, contactPerson, exclude and implicitViews. A script, a
-file with comments and a file with any other key (include, extends, imports)
+file with comments and a file with any other key (include, extends)
 run LikeC4, because LikeC4 can then read a file outside the
 folder. If all 5 are equal, it
 does not start LikeC4, it writes no file, it prints 1 line and it exits with 0.

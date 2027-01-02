@@ -856,12 +856,12 @@ fn needs_run(path: &str, bytes: &[u8]) -> bool {
     }
 }
 
-/// True if the file has an execute permission (unix).
+/// True if the owner can execute the file (unix). Git records only this bit.
 fn is_exec(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
     }
     #[cfg(not(unix))]
     {
@@ -919,7 +919,11 @@ fn base_difference(
     // The paths come first: a difference there needs no read of the blobs.
     let same_paths =
         files.len() == now_files.len() && files.iter().zip(&now_files).all(|(a, b)| a.0 == b.0);
-    if linked || !walked || !same_paths || now_files.iter().any(|(p, b)| needs_run(p, b)) {
+    // LikeC4 takes a name after the last `/` or `\`, so such a path hides a configuration.
+    let slashed =
+        files.iter().any(|f| f.0.contains('\\')) || now_files.iter().any(|f| f.0.contains('\\'));
+    if linked || slashed || !walked || !same_paths || now_files.iter().any(|(p, b)| needs_run(p, b))
+    {
         return Ok(Some("a file of the model"));
     }
     let at = |path: &str| (commit.to_string(), path.to_string());
@@ -937,7 +941,8 @@ fn base_difference(
             return Ok(Some("a file of the model"));
         }
     }
-    if got[0].as_deref() != Some(export) {
+    // The export of LikeC4 has the absolute path of the folder in a `file://` text.
+    if got[0].as_deref() != Some(export) || export.windows(7).any(|w| w == b"file://") {
         return Ok(Some("the export"));
     }
     let now = read_file(&repo.root, &stamp_rel).ok().flatten();
@@ -999,7 +1004,7 @@ pub fn check(repo: &Repo, config: &Config, base: Option<&str>) -> Result<Checked
     crate::mv::refuse_links(repo, "system build --check", paths)?;
     if let Some(rev) = base {
         let why = match repo.git.commit(rev) {
-            None => Some(format!("git cannot read `{rev}` as a commit")),
+            None => Some(format!("spec-dna cannot resolve `{rev}` to a commit")),
             Some(commit) => match base_difference(repo, config, &commit, &old) {
                 Ok(None) => None,
                 Ok(Some(item)) => Some(format!("{item} differs from `{rev}`")),

@@ -546,7 +546,7 @@ fn rule_3_a_configuration_that_is_not_safe_runs_likec4() {
         ),
         (
             "docs/system/likec4.config.json",
-            "{\"imports\":[\"../../shared\"]}\n",
+            "{\"shared\":[\"../../shared\"]}\n",
         ),
         ("docs/system/likec4.config.json", "{\"styles\":{}}\n"),
         // A key that is not known may do the same.
@@ -677,6 +677,64 @@ fn rule_3_the_executable_bit_of_the_script_is_an_item() {
 }
 
 #[test]
+fn rule_3_only_the_owner_bit_of_the_script_counts() {
+    use std::os::unix::fs::PermissionsExt;
+    let table = format!("{TABLE}command = \"scripts/likec4.sh\"\n");
+    let t = tree_with(&table, false, &[("scripts/likec4.sh", SCRIPT)]);
+    let script = t.repo.dir.join("scripts/likec4.sh");
+    let mode = |m: u32| std::fs::set_permissions(&script, std::fs::Permissions::from_mode(m));
+    let args = ["system", "build", "--check", "--base", "HEAD"];
+    // Git records only the owner bit: the owner can run the script, the others cannot.
+    mode(0o744).unwrap();
+    let (code, out, err) = t.run_plain(&args);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(out.contains("skipped LikeC4"), "{out}");
+    // The owner cannot, and the group and the others can.
+    mode(0o655).unwrap();
+    let (code, _, err) = t.run_plain(&args);
+    assert_eq!(code, 4, "{err}");
+    assert!(
+        err.starts_with(&format!("{NOTE}the script differs from")),
+        "{err}"
+    );
+}
+
+#[test]
+fn rule_3_a_path_with_a_backslash_below_the_model_folder_runs_likec4() {
+    // LikeC4 takes the name of a file after the last `/` or `\`.
+    let config = "{\"include\":{\"paths\":[\"../../shared\"]}}\n";
+    for path in [
+        "docs/system/x\\likec4.config.json",
+        "docs/system/a\\.likec4rc",
+        "docs/system/sub\\plain.txt",
+    ] {
+        let t = tree_with(TABLE, false, &[(path, config)]);
+        let (code, err) = t.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+        // The file is in the working tree only.
+        let u = tree();
+        u.repo.write(path, config);
+        let (code, err) = u.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+    }
+}
+
+#[test]
+fn rule_3_an_export_with_a_file_url_never_skips() {
+    // LikeC4 writes the absolute path of the folder after `file://`.
+    let t = tree();
+    let body = BODY.replace("\"The shop\"", "\"file:///work/docs/system/i.svg\"");
+    assert!(body.contains("file://"));
+    std::fs::write(t.home.dir.join("body.json"), &body).unwrap();
+    t.build();
+    t.repo.commit("a build with a file url");
+    std::fs::remove_file(t.home.dir.join("log")).unwrap();
+    let (code, err) = t.runs("HEAD", "the export");
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+}
+
+#[test]
 fn rule_3_a_script_that_is_a_link_in_the_commit_never_skips() {
     let table = format!("{TABLE}command = \"scripts/likec4.sh\"\n");
     let t = tree_with(&table, false, &[("scripts/real.sh", SCRIPT)]);
@@ -698,7 +756,7 @@ fn rule_5_a_rev_form_that_names_no_commit_is_refused() {
     let (code, out, err) = t.check(&["--base", ":/built"]);
     assert_eq!(code, 0, "{err}");
     assert!(!out.contains("skipped"), "{out}");
-    assert!(err.contains("git cannot read"), "{err}");
+    assert!(err.contains("spec-dna cannot resolve"), "{err}");
     assert_eq!(t.log().len(), 2);
 }
 
@@ -718,13 +776,13 @@ fn rule_5_a_rev_that_git_cannot_read_runs_the_whole_check() {
     assert!(!out.contains("skipped"), "{out}");
     assert!(err.starts_with(NOTE), "{err}");
     assert!(err.contains("`no-such-rev`"), "{err}");
-    assert!(err.contains("git cannot read"), "{err}");
+    assert!(err.contains("spec-dna cannot resolve"), "{err}");
     assert_eq!(err.lines().count(), 1, "{err}");
     assert_eq!(t.log().len(), 2);
     // A name that is no commit (the tree of the commit) is the same.
     let (code, _, err) = t.check(&["--base", "HEAD^{tree}", "--json"]);
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("git cannot read"), "{err}");
+    assert!(err.contains("spec-dna cannot resolve"), "{err}");
     assert_eq!(t.log().len(), 4);
 }
 
@@ -798,7 +856,9 @@ fn rule_3_the_real_likec4_reads_a_file_outside_the_folder_through_a_configuratio
     let json = "{\"include\": {\"paths\": [\"../../shared\"]}}\n";
     let script = "export { default } from '../../shared/conf.mjs'\n";
     let conf = "export default { include: { paths: ['../../shared'] } }\n";
-    let cases: [(&str, &str, Option<&str>); 3] = [
+    let cases: [(&str, &str, Option<&str>); 4] = [
+        // LikeC4 takes the name after the last `\`, too.
+        ("docs/system/x\\likec4.config.json", json, None),
         ("docs/system/.likec4.config.json", json, None),
         ("docs/system/likec4.config.json", json, None),
         ("docs/system/likec4.config.mjs", script, Some(conf)),
@@ -873,6 +933,57 @@ fn rule_3_the_real_likec4_drops_a_configuration_whose_extended_file_is_gone() {
         assert_eq!(code, 1, "{path}: {out}{err}");
         assert!(!out.contains("skipped"), "{path}: {out}");
     }
+}
+
+#[test]
+fn rule_3_the_real_likec4_writes_the_folder_in_the_export_of_an_icon() {
+    let Some(real) = std::env::var_os("SPEC_DNA_TEST_LIKEC4") else {
+        eprintln!("skipped: SPEC_DNA_TEST_LIKEC4 names no LikeC4 executable");
+        return;
+    };
+    let real = real.to_str().unwrap().to_string();
+    let outer = Repo::empty();
+    let a = outer.dir.join("a");
+    std::fs::create_dir_all(&a).unwrap();
+    git(&a, &["init", "-q", "-b", "main"]);
+    let r = Repo { dir: a.clone() };
+    r.write(
+        "spec-dna.toml",
+        &format!("spec-dna = \"{VERSION}\"\n{}", config(TABLE)),
+    );
+    r.write(
+        "docs/system/model.c4",
+        &REAL_MODEL.replace("system 'Shop' {", "system 'Shop' {\n        icon ./i.svg"),
+    );
+    r.write(
+        "docs/system/i.svg",
+        "<svg xmlns='http://www.w3.org/2000/svg'/>\n",
+    );
+    r.commit("base");
+    let (code, out, err) = r.run_env(&["system", "build"], &[("SPEC_DNA_LIKEC4", &real)], &[]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        r.read(EXPORT).contains("file://"),
+        "the export has no file url"
+    );
+    r.commit("built");
+    // A clone in another folder: the whole check finds another path.
+    let b = outer.dir.join("b");
+    full_clone(&a, &b);
+    let c = Repo { dir: b.clone() };
+    let run = |args: &[&str]| c.run_env(args, &[("SPEC_DNA_LIKEC4", &real)], &[]);
+    let (code, _, err) = run(&["system", "build", "--check"]);
+    assert_eq!(
+        code, 1,
+        "the whole check must fail in another folder: {err}"
+    );
+    let (code, out, err) = run(&["system", "build", "--check", "--base", "HEAD"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!out.contains("skipped"), "{out}");
+    assert!(
+        err.starts_with(&format!("{NOTE}the export differs")),
+        "{err}"
+    );
 }
 
 const REAL_MODEL: &str = "specification {
