@@ -299,6 +299,24 @@ impl Git {
             }))
     }
 
+    /// The URL that the config holds for the remote `name`, or `None`. It reads the config
+    /// only: no network and no rewrite of the URL.
+    pub fn remote_url(&self, name: &str) -> Option<String> {
+        let out = self
+            .run(&["config", "--get", &format!("remote.{name}.url")])
+            .ok()?;
+        let url = String::from_utf8_lossy(&out).trim().to_string();
+        (!url.is_empty()).then_some(url)
+    }
+
+    /// The common git folder as an absolute path. A worktree shares it with its main
+    /// checkout. `None`: git cannot tell.
+    pub fn common_dir(&self) -> Option<PathBuf> {
+        let out = self.run(&["rev-parse", "--git-common-dir"]).ok()?;
+        let path = PathBuf::from(String::from_utf8_lossy(&out).trim_end_matches('\n'));
+        Some(self.root.join(path))
+    }
+
     fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.arg("-C").arg(&self.root).args(args);

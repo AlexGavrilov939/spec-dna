@@ -536,6 +536,8 @@ services:
         note("backend", "cache"),
         note("backend", "db"),
         note("jobs", "db"),
+        // The service `lonely` has the root as its build context, and it is a container.
+        note("lonely", "db"),
         note("web", "backend"),
         note("web", "cache"),
         note("worker", "backend"),
@@ -1336,7 +1338,10 @@ services:
     let t = tree(&[(COMPOSE, compose), ("web/x", "x\n")]);
     let (code, json, _) = t.repo.run(&["adopt", "--system", "--json"]);
     assert_eq!(code, 0, "{json}");
-    assert!(json.contains("\"id\":\"app\",\"sources\""), "{json}");
+    assert!(
+        json.contains("\"id\":\"app\",\"path\":null,\"sources\""),
+        "{json}"
+    );
 }
 
 #[test]

@@ -112,6 +112,12 @@ fn owner_findings(
     }
     let files = repo.git.ls_files().map_err(Fatal::Io)?;
     let m = model.matcher();
+    // The runner script is code that the model may leave out. A value with no `/` is a name.
+    let script = sys
+        .command
+        .as_deref()
+        .filter(|c| c.contains('/'))
+        .map(|c| c.trim_start_matches("./"));
     let mut pass = Pass {
         matched: vec![false; m.ids.len()],
         ..Pass::default()
@@ -123,8 +129,11 @@ fn owner_findings(
         let owners = m.owners(path);
         pass.note_owners(&m, &owners, path);
         // `init` writes code files (such as `check.sh`) into the folder of the evals.
-        let ignored =
-            || config.in_evals_dir(path) || sys.ignore.iter().any(|g| glob::matches_scope(g, path));
+        let ignored = || {
+            config.in_evals_dir(path)
+                || script == Some(path.as_str())
+                || sys.ignore.iter().any(|g| glob::matches_scope(g, path))
+        };
         if owners.is_empty() && is_code_file(path) && !ignored() {
             pass.note_unowned(path);
         }
