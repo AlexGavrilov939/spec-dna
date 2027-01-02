@@ -1,0 +1,117 @@
+format = 2
+change = "system-check-base"
+scope = ["CHANGELOG.md", "docs/adr/0065-a-stable-export-and-a-cheap-check.md", "docs/commands.md", "docs/guides/system-model.md"]
+paths = ["src/git.rs", "src/main.rs", "src/system.rs", "tests/system_check_base.rs", "tests/system_tracked.rs"]
+tree = "2c59eb8f48d084fc"
+result = "rejected"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "850b99bb8179ae83"
+session = "29e0d1de-979d-4e95-95d0-4b88d1f05101"
+agent = "unknown"
+model = "claude-opus-5-6"
+result = "rejected"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test system_check_base with the real LikeC4 1.62.0 in SPEC_DNA_TEST_LIKEC4: 32 passed. system_tracked: 19 passed. reference: 3 passed. The tests include a hand edit of the export with a new stamp against the real LikeC4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the 20 trees of proof0122, 6 commands each, 0.12.1 against this build (stdout, stderr, exit code): 110 equal, 10 differ. Each of the 10 is upgrade --dry-run on a tree with the table [system]; the diff of tree2 is the 1 new note."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Real LikeC4, docs/system/likec4.config.json = { name, extends: ../../shared/theme.json, exclude: [**/drafts/**] }, and a source in drafts/. The base is built and passes the whole check. Then the theme outside the folder is renamed in a commit, or gets a syntax error, or an unknown size. The whole check (0.12.1 and this build) exits 1: the element `draft` is only in the run of LikeC4. --check --base HEAD~1 skips and exits 0, and check has no error. The same with .likec4rc."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Real LikeC4, a config with extends of an outside theme and inferTechnologyFromIcon = false. The theme is deleted. The whole check exits 1 (another value of the field `technology`), and --base HEAD skips with exit 0."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Real LikeC4, the key include with the JSON5 escape \\x69 for its first letter and an outside folder: an edit of the outside source gives exit 1 in the whole check, and --base HEAD skips with exit 0."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "The fix of pass 1: committed .likec4.config.json, .likec4rc and likec4.config.jsonc with include, committed likec4.config.mjs, .ts, .cts and .likec4.config.mjs, and an untracked .LikeC4RC each run the whole check."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Other reads of LikeC4: a descriptionFile inside the folder that changes runs the whole check; one outside the folder is refused by LikeC4. An image alias to an outside folder with the icon deleted, a config in a parent folder, and a .gitignore at the root do not change the result of the whole check. A valid edit of an extended theme also gives exit 0 in both."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Export, stamp, table and script: a hand edit with the old stamp exits 1 with no run; a stamp with 1 more line, another value of tracked, an edited script and a script with no execute bit (exit 4, as the whole check) each run the whole check."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd revs: empty, -h, --all, :/base, HEAD^{tree}, HEAD:docs, HEAD..HEAD, an unknown name and a rev with a line feed each give the note and the whole check. @, @{0} and a short id skip."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd model folder: a fifo, a link to itself, a link to an outside folder and a .DS_Store each run the whole check with no hang. 20,000 files, 60 nested folders and a file of 200 MB together: a skip takes 2.1 s, and 1 edit is found in the same tree. The slow read of pass 1 is gone."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A skip writes no file: the hash of all files outside .git and git status are equal before and after. --json has skipped and base. system build --base HEAD exits 2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Without --base, 0.12.1 against this build on a tree with a tracked export: system build --check, the same with --json, check, check --json and status are equal. Only the usage text of --check --all differs, as rule 1 says."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "blocker"
+path = "src/system.rs"
+line = 840
+text = "needs_run does not look at `extends`. A JSON config (likec4.config.json, .likec4rc, .likec4.config.json) can extend a file outside the model folder, which is a documented form of LikeC4. If that file is renamed, deleted or not valid, LikeC4 1.62.0 drops the whole config of the project and goes on, so `exclude` and `inferTechnologyFromIcon` no longer apply and the elements change. A pull request that only renames the shared theme then leaves a false export: the whole check exits 1, and --check --base <rev> skips with exit 0. The base passed the whole check. It is the same class as the 2 blockers of pass 1: a file outside the folder that the config reads. No test has `extends`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 840
+text = "LikeC4 reads the config as JSON5, so the key can also be spelled with \\x69 (and a JSON5 string permits a backslash before a letter or a line end). The search for `include` and `\\u` misses it: a wrong skip, seen with \\x69. It is a note because nobody writes this form in ordinary use. A stop on each backslash would close it; the same holds for a search for `extends`."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0065-a-stable-export-and-a-cheap-check.md"
+line = 36
+text = "No code blocker, but a stop for the merge: `spec-dna check --base origin/master` gives the error SD405 decision-locked. Commit 6d04067d changed the accepted text of section 2 of the ADR, which is accepted on origin/master. The fix that the tool names is an amendment section. The same check warns SD924 (4 paths in t2) and SD910 (src/git.rs)."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 616
+text = "text: `An edit of a file outside the model folder, and outside the other 4 items, does not run LikeC4, when no configuration of the folder can read that file` is not true for `extends`. The configuration reads the extended file, and an edit of it skips. Line 596 lists the config forms that stop the skip and does not name `extends` or the escape \\x."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/guides/system-model.md"
+line = 273
+text = "text: `It cannot see a file outside the model folder. So it runs LikeC4 when the folder has` a link, a submodule, a script or a JSON configuration with include. The list reads as complete and is not: a configuration with `extends` of an outside file also makes LikeC4 read such a file, and a run skips."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 616
+text = "text: `fails with exit code 1. An edit of a file below the model folder, of [system] or of the script does the same` is not true as written. Such an edit runs the whole check, but it does not fail by itself: a new .DS_Store, an added comment in the script and another value of tracked each gave exit 0."
