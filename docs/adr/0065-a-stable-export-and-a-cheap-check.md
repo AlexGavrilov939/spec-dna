@@ -33,7 +33,7 @@ A build in any folder of the same sources gives the same export and the same sta
 
 ### 2. A cheap check before a merge
 
-`spec-dna system build --check --base <rev>` reads the export and the stamp as `--check` does. Then it compares these with their state at `<rev>`: the sources of the model, the export, the stamp, the table `[system]` and the script that `[system] command` names, if the value has a `/`. If all are equal, it does not start LikeC4. It prints that it skipped and why, and it exits with 0. If one is different, or `<rev>` cannot be read, it runs the whole check and prints which item differed.
+`spec-dna system build --check --base <rev>` reads the export and the stamp as `--check` does. Then it compares these with their state at `<rev>`: the files of the model (each file below the folder of the model, because LikeC4 reads more than its sources), the export, the stamp, the table `[system]` and the script that `[system] command` names, if the value has a `/`. If all are equal, it does not start LikeC4. It prints that it skipped and why, and it exits with 0. If one is different, or `<rev>` cannot be read, it runs the whole check and prints which item differed.
 
 The skip assumes that `<rev>` itself passed the whole check. The docs say so. A hand edit of the export, also with a new stamp, differs from `<rev>`, so the whole check runs and fails. The skip does not compare the program that the script starts, the version of Node or the variable `SPEC_DNA_LIKEC4`.
 
