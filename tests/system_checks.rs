@@ -526,8 +526,12 @@ fn rule_4_an_export_that_cannot_be_read_or_is_too_big_gives_sd652() {
 #[test]
 fn rule_4_a_link_to_an_export_is_read_as_the_file() {
     let t = std_tree();
+    // `system build` rewrites the ids of the relations, so the linked file holds
+    // the bytes that the build wrote, not the body of the fake LikeC4.
+    t.repo
+        .write("fake/linked.json", &t.repo.read(".spec-dna/system.json"));
     std::fs::remove_file(t.export_path()).unwrap();
-    std::os::unix::fs::symlink("../fake/body.json", t.export_path()).unwrap();
+    std::os::unix::fs::symlink("../fake/linked.json", t.export_path()).unwrap();
     assert!(t.lines(&[]).is_empty(), "{:?}", t.lines(&[]));
 }
 
