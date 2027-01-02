@@ -3471,7 +3471,7 @@ The reader takes lines, not YAML. It reads the key `services` of the top level, 
 - `depends_on:` as a list (`- name`), as a map (`name:` with other keys below it), or as a flow list (`[a, b]`).
 - The merge key `<<` ([the merge key](#the-merge-key)).
 
-A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, a service line with an anchor (`web: &web`), an alias as the value of a key (such as `image: *img`), an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, a service line that has a value other than an anchor (such as a scalar), an alias as the value of a key (such as `image: *img`), an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
 
 #### The merge key
 
@@ -3481,7 +3481,7 @@ A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`
 - For a list of aliases, the first alias wins over the next ones.
 - A mapping can have a merge key too. The reader follows at most 4 anchors in a chain. A key of the mapping wins over a key that it merges.
 
-A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or more than 1 merge key gives no candidate and no comment, as a service with `extends` does. A line `key: &name` only gives defaults: a service line with an anchor (`web: &web`) gives no candidate of its own, and a key outside `services` (such as `x-base`) is no service.
+A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
 
 ### The draft
 

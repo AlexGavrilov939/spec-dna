@@ -221,8 +221,9 @@ impl<'a> Reader<'a> {
 /// The services of a compose file. The reader takes the common forms: `build: <dir>`,
 /// `build:` with `context:`, `image:`, and `depends_on` as a list, as a map or as
 /// `[a, b]`. A merge key (`<<: *a`, `<<: [*a, *b]` or a block list) gives the keys `build`,
-/// `image` and `depends_on` of the anchors as defaults. A service in a flow map, a service
-/// with `extends` and a service with a merge key that the reader cannot follow give nothing.
+/// `image` and `depends_on` of the anchors as defaults. A service line that has only an anchor
+/// (`web: &web`) is a service. A service in a flow map, a service with `extends` and a service
+/// with a merge key that the reader cannot follow give nothing.
 fn compose(text: &str) -> Vec<Service> {
     let r = Reader::new(text);
     let Some(root) = r.lines.iter().position(|l| *l == (0, "services:")) else {
@@ -232,7 +233,9 @@ fn compose(text: &str) -> Vec<Service> {
     for s in r.kids(root) {
         let (name, rest) = r.kv(s);
         let simple = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        if !rest.is_empty() || name.is_empty() || !name.chars().all(simple) {
+        // A line `web: &web` is a service, and it is the mapping of the anchor `web`.
+        let anchored = r.anchors.iter().any(|a| a.1 == s);
+        if !(rest.is_empty() || anchored) || name.is_empty() || !name.chars().all(simple) {
             continue;
         }
         if let Some(keys) = r.keys(&r.kids(s), 0) {

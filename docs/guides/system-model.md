@@ -81,7 +81,7 @@ Write the file in the `paths` of an element, or put its glob in `[system] ignore
 
 ## Start with a draft
 
-`spec-dna adopt --system` finds the parts of your repository and prints the draft of a source. It needs no table `[system]`, and it changes no file unless you give `--write`. It reads the files that git tracks or does not ignore. A part is a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod` and others) or a `Dockerfile`, or a service of a compose file in the root. The compose file can use anchors and the merge key `<<`. A service with the root as its build context is a container with no paths. The system has the name of the repository: the name in the URL of the remote `origin`, else the folder of the main checkout. [The command reference](../commands.md#adopt---system) lists the files and the forms of a compose file that it reads.
+`spec-dna adopt --system` finds the parts of your repository and prints the draft of a source. It needs no table `[system]`, and it changes no file unless you give `--write`. It reads the files that git tracks or does not ignore. A part is a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod` and others) or a `Dockerfile`, or a service of a compose file in the root. The compose file can use anchors and the merge key `<<`: a service line with an anchor (`web: &web`) is a service, and another service can merge it. A service with the root as its build context is a container with no paths. The system has the name of the repository: the name in the URL of the remote `origin`, else the folder of the main checkout. [The command reference](../commands.md#adopt---system) lists the files and the forms of a compose file that it reads.
 
 ### Run it
 

@@ -1250,26 +1250,76 @@ services:
 }
 
 #[test]
-fn rule_1_an_anchor_of_a_service_is_a_source_of_defaults_and_is_no_service_itself() {
-    // As in 0.12.1, a service line with an anchor (`api: &api`) gives nothing.
+fn rule_1_a_service_line_with_an_anchor_is_a_service_and_the_mapping_of_the_anchor() {
     let compose = "\
 services:
-    api: &api
-        build: ./api
-    worker:
-        <<: *api
-        build: ./worker
-    jobs:
-        <<: *api
+    web: &web
+        build: ./web
+        depends_on: [db]
+    admin:
+        <<: *web
+        build: ./admin
+    db:
+        image: postgres:16
 ";
-    let d = compose_draft(compose, &[("api/x", "x\n"), ("worker/x", "x\n")]);
-    assert_eq!(ids(&d), ["api", "worker"], "{d}");
-    let src = tree(&[(COMPOSE, compose), ("api/x", "x\n"), ("worker/x", "x\n")]);
+    let d = compose_draft(compose, &[("web/x", "x\n"), ("admin/x", "x\n")]);
+    // The service `web` has the directory `web`, and `admin` has its own.
+    assert_eq!(ids(&d), ["admin", "web", "db"], "{d}");
+    assert_eq!(relations(&d), ["admin -> shop.db", "web -> shop.db"], "{d}");
+    let src = tree(&[(COMPOSE, compose), ("web/x", "x\n"), ("admin/x", "x\n")]);
     let (_, json, _) = src.repo.run(&["adopt", "--system", "--json"]);
     assert!(
         json.contains("\"sources\":[\"docker-compose.yml\"]"),
         "{json}"
     );
+}
+
+#[test]
+fn rule_1_an_anchored_service_that_is_a_root_service_gives_a_container() {
+    let compose = "\
+services:
+    app: &app
+        build: .
+    worker:
+        <<: *app
+        command: run
+";
+    let d = compose_draft(compose, &[]);
+    assert_eq!(ids(&d), ["app", "worker"], "{d}");
+    let note = "        // build context: the root of the repository\n";
+    assert_eq!(d.matches(note).count(), 2, "{d}");
+    assert!(!d.contains("paths '"), "{d}");
+}
+
+#[test]
+fn rule_1_an_anchor_on_another_key_is_no_service_and_a_line_with_more_than_an_anchor_is_not_read() {
+    let compose = "\
+x-web: &web
+    build: ./web
+volumes:
+    data: &data
+        build: ./data
+services:
+    api:
+        <<: *web
+    flow: &flow {build: ./flow}
+    scalar: &scalar hello
+    both: &both
+    bad: &bad text
+        build: ./bad
+    named: &named
+        image: redis:7
+";
+    let files = [
+        ("web/x", "x\n"),
+        ("data/x", "x\n"),
+        ("flow/x", "x\n"),
+        ("bad/x", "x\n"),
+    ];
+    let d = compose_draft(compose, &files);
+    // `x-web` and `data` are no service. `api` gets the directory `web`. The flow map and
+    // the scalar give nothing, `both` has no keys, and `bad` has a scalar with keys below it.
+    assert_eq!(ids(&d), ["web", "named"], "{d}");
 }
 
 #[test]
