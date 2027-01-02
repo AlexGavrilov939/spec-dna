@@ -511,7 +511,7 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
         Ok(None) => bytes,
         Err(id) => {
             eprintln!(
-                "spec-dna: warning: the relation id `{id}` is also in another place of the export, so `system build` wrote the export of LikeC4 as it is; its relation ids can differ in another folder"
+                "spec-dna: warning: the relation id `{id}` is also in another place of the export, or the relation does not hold it as its key and its field `id`, so `system build` wrote the export of LikeC4 as it is; its relation ids can differ in another folder"
             );
             bytes
         }
