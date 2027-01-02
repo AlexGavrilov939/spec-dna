@@ -300,21 +300,22 @@ system build --check --base <rev> first reads the export and the stamp, as
 --check does. Then it compares 5 items with their state at the commit <rev>:
 each file below the folder [system] model (any file, also a file that git
 ignores, as a path and bytes), the bytes of the export, the bytes of the stamp,
-the table [system] of spec-dna.toml, and the bytes and the executable bit of
-the script that [system] command names (only if the value has a /). The first
-item also differs if a symbolic link or a submodule is below the folder, if
-the folder has a configuration file of LikeC4 (a file named likec4.config* or
-.likec4*) that is not safe. It is safe only if it is a .json file or
-.likec4rc, its text is valid JSON, and the keys of its top level are all in
-$schema, name, title, contactPerson, exclude and implicitViews. A script, a
-file with comments and a file with any other key (include, extends)
-run LikeC4, because LikeC4 can then read a file outside the
-folder. If all 5 are equal, it
-does not start LikeC4, it writes no file, it prints 1 line and it exits with 0.
-This is safe only if <rev> passed `system build --check`. If 1 item differs, or
-git cannot read <rev> as a commit, it prints a note on the standard error that
-names the item and it runs the whole check. It does not compare the program
-that the script starts, the version of Node or SPEC_DNA_LIKEC4. With --json the
+the table [system] of spec-dna.toml, and the bytes and the owner executable bit
+of the script that [system] command names (only if the value has a /). The
+first item also differs if a symbolic link or a submodule is below the folder,
+if a path below it has a backslash, or if the folder has a configuration file
+of LikeC4 (a file named likec4.config* or .likec4*) that is not safe. It is
+safe only if it is a .json file or .likec4rc, its text is valid JSON, and the
+keys of its top level are all in $schema, name, title, contactPerson, exclude
+and implicitViews. A script, a file with comments and a file with any other key
+(include, extends) run LikeC4, because LikeC4 can then read a file outside the
+folder. The export also differs if it has the text file://. If all 5 are equal,
+it does not start LikeC4, it writes no file, it prints 1 line and it exits
+with 0. This is safe only if <rev> passed `system build --check`. If 1 item
+differs, or spec-dna cannot resolve <rev> to a commit, it prints a note on the
+standard error that names the item and it runs the whole check. It does not
+compare the program that the script starts, the version of Node, SPEC_DNA_LIKEC4,
+NODE_OPTIONS or a devEngines key above the model folder. With --json the
 object has 2 more keys: skipped and base. --base needs --check.",
     ),
     (
