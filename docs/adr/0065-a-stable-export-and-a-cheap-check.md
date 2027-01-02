@@ -16,7 +16,7 @@ Status: accepted under the owner's word of 2027-01-02.
 
 Runs of LikeC4 1.62.0 gave these facts about the export:
 
-- The same sources in 3 folders give 3 exports that differ only in the ids of the relations: the keys of the object `relations`, the field `id` of each relation and the lists `relations` of the edges of each view. The ids of the edges, the nodes and the views are the same.
+- The same sources in 3 folders give 3 exports that differ only in the ids of the relations: the keys of the objects `relations` and `deployments.relations`, the field `id` of each relation and the lists `relations` of the edges of each view. The ids of the edges, the nodes and the views are the same.
 - The order of the relations in the object is the order of the sources. It is the same in each folder.
 
 ## Decision Outcome
@@ -25,7 +25,7 @@ Decision: 3 changes answer the 3 problems, in this order. Each change is merged 
 
 ### 1. A stable export
 
-`system build` replaces the id of each relation of the export with an id that depends only on the model. It does this before it writes the export and computes the stamp. The new id is the letter `r` and the first 16 hexadecimal digits of the SHA-256 of the text of the relation without its id. If 2 relations have the same text, the hash also takes the position of the relation among these. It replaces the id in the 3 places above, and nowhere else. The rest of the export stays as LikeC4 wrote it.
+`system build` replaces the id of each relation of the export with an id that depends only on the model. It does this before it writes the export and computes the stamp. The new id is the letter `r` and the first 16 hexadecimal digits of the SHA-256 of the text of the relation without its id. If 2 relations have the same text, the hash also takes the position of the relation among these. It replaces the id in the 4 places above, and nowhere else. The rest of the export stays as LikeC4 wrote it.
 
 If an id of a relation is also in another place of the export, the build cannot know what that place means. It then writes the export of LikeC4 as it is and prints 1 warning on the standard error. This is the behaviour of 0.12.1.
 

@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A stable export of the system model: spec
 
@@ -9,7 +9,7 @@ None. This repository has no layer of requirements. The change sets these rules.
 
 Rule 1 (the ids): `system build` gives each relation of the export an id that depends only on the model. The id is the letter `r` and the first 16 hexadecimal digits of the SHA-256 of the text of the relation without its field `id`. If 2 relations have the same text, the hash also takes the number of the relation among the relations with this text, counted from 0 in the order of the object.
 
-Rule 2 (the places): the build replaces the id in 3 places and nowhere else: the key and the field `id` of each relation in the object `relations`, and each entry of the list `relations` of each edge of each view. The order of all keys and all lists, and all other bytes, stay as LikeC4 wrote them. The stamp is the stamp of the bytes that the build writes.
+Rule 2 (the places): the build replaces the id in 4 places and nowhere else: the key of each relation in the object `relations` and in the object `relations` of `deployments`, the field `id` of each of these relations, and each entry of the list `relations` of each edge of each view. The order of all keys and all lists, and all other bytes, stay as LikeC4 wrote them. The stamp is the stamp of the bytes that the build writes.
 
 Rule 3 (the same bytes): a build of the same sources gives the same export and the same stamp in each of these places: a folder that is deeper, a folder with a space in its name, a folder with another name, a symbolic link to the tree, and a git worktree of the repository. This holds for the model of the tests, which has relations with the same text, a dynamic view and a view that is in a folder.
 
