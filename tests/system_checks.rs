@@ -1395,3 +1395,56 @@ fn rule_4_a_script_that_a_path_of_the_model_owns_still_counts_for_its_element() 
         "{lines:?}"
     );
 }
+
+#[test]
+fn rule_4_the_path_of_the_value_is_compared_after_a_lexical_cleaning() {
+    for command in [
+        "scripts/../scripts/likec4.sh",
+        "scripts//likec4.sh",
+        "scripts/./likec4.sh",
+        ".//scripts/likec4.sh",
+        "./scripts/x/../likec4.sh",
+        "a/../scripts/likec4.sh",
+    ] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert!(lines.is_empty(), "{command}: {lines:?}");
+    }
+    // A value that names another file, or leaves the root, skips nothing.
+    for command in [
+        "../scripts/likec4.sh",
+        "scripts/../../scripts/likec4.sh",
+        "/nowhere/scripts/likec4.sh",
+        "scripts/other/../other.sh",
+        "./",
+    ] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert_eq!(lines.len(), 1, "{command}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_an_absolute_path_inside_the_root_counts_and_another_does_not() {
+    let t = bare("standard", TABLE, &model());
+    let script = t.repo.dir.join("scripts/likec4.sh");
+    for (command, skipped) in [
+        (script.display().to_string(), true),
+        (
+            format!("{}/../{}", script.parent().unwrap().display(), "other.sh"),
+            false,
+        ),
+        (
+            format!("{}//scripts/./likec4.sh", t.repo.dir.display()),
+            true,
+        ),
+    ] {
+        let extra = format!("{TABLE}command = \"{command}\"\n");
+        let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+        t.repo.write("spec-dna.toml", &text);
+        t.repo.write("scripts/likec4.sh", "x\n");
+        t.repo.git(&["add", "-A"]);
+        t.repo.commit("script");
+        t.build();
+        let lines = t.lines_of("SD653");
+        assert_eq!(lines.is_empty(), skipped, "{command}: {lines:?}");
+    }
+}

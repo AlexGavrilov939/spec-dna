@@ -3475,13 +3475,13 @@ A form that the reader does not take gives no candidate and no comment. These fo
 
 #### The merge key
 
-A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`) or a block list of aliases (`- *a` below `<<:`). An alias names an anchor of the same file, that is a line `key: &name` with a block mapping below it, such as `x-base: &base` at the top level or `web: &web` in a service. The anchor must come before the alias in the file. The service takes the keys `build`, `image` and `depends_on` of each mapping as defaults:
+A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`) or a block list of aliases (`- *a` below `<<:`). An alias names an anchor of the same file, that is a line `key: &name` with a block mapping below it (a name is any text after `&` or `*` up to a space, a comma or one of `[]{}`), such as `x-base: &base` at the top level or `web: &web` in a service. The anchor must come before the alias in the file. The service takes the keys `build`, `image` and `depends_on` of each mapping as defaults:
 
 - A key of the service wins over the same key of a mapping. The keys are not joined: a `depends_on` of the service replaces the list of the mapping.
 - For a list of aliases, the first alias wins over the next ones.
 - A mapping can have a merge key too. The reader follows at most 4 anchors in a chain. A key of the mapping wins over a key that it merges.
 
-A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
+The work for 1 service is bounded: the reader counts each alias that it resolves, and a service that needs more than 1000 of them gives nothing. A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
 
 ### The draft
 
@@ -3513,7 +3513,7 @@ A service whose build context is the root of the repository (`build: .`, `build:
 
 ### The name of the system
 
-The element of the kind `system` has the name of the repository for its id and its title. The name is the last segment of the URL of the remote `origin` in the git configuration, with no last `/` and no `.git`. A URL in the form `host:path/name.git` gives `name`, and so does `https://user:token@host/owner/name.git`. The command prints the name and no other part of the URL. It does not use the network. If the repository has no remote `origin`, or the URL gives no name, the name is the name of the folder of the main checkout. This is the parent of the common git folder when that folder is named `.git`, so a worktree has the name of its main checkout and not the name of its own folder. Else the name is the name of the folder of the root. The id follows the rules of the table above.
+The element of the kind `system` has the name of the repository for its id and its title. The URL is the first value of `remote.origin.url` in the git configuration (the fetch URL, when the remote has 2 URLs). The name is the last segment of the URL, with no query (`?`), no fragment (`#`), no last `/` and no `.git`. A URL in the form `host:path/name.git` gives `name`, and so does `https://user:token@host/owner/name.git`. The command uses the name only if it has only letters, digits, `.`, `_` and `-`: a URL with a user name or a token in its last part, a URL with no path (`https://user:token@host`), and a name with `%` or a space give no name, and the next source gives it. The command prints the name and no other part of the URL. It does not use the network. If the repository has no remote `origin`, or the URL gives no name, the name is the name of the folder of the main checkout. This is the parent of the common git folder when that folder is named `.git`, so a worktree has the name of its main checkout and not the name of its own folder. Else the name is the name of the folder of the root. The id follows the rules of the table above.
 
 ### The comments for the relations
 
@@ -3574,6 +3574,8 @@ These limits stay:
 
 - Two compose files in the root can have a service with the same name. A `depends_on` then goes to the first service of that name, so a comment can name the wrong element.
 - The reader of a `Cargo.toml` takes the text of a line up to the first `#`, so a path with a `#` in it is not read right.
+- Two compose files in the root can have a service of the same name, and the later file can have `build: .` for it. The command does not merge them. The later service is a root container of its own: it gets the next free id (for example `web_2`) and the same title, and its `depends_on` and the `depends_on` that name it go to that container.
+- The name of the system comes from the git configuration that git reads for the repository. A `remote.origin.url` in the global or the system configuration names the system too. If the repository has a separate git folder (`git init --separate-git-dir`) that is named `.git`, the system gets the name of the folder that holds it. A separate git folder with another name gives the name of the folder of the root.
 
 ## import
 

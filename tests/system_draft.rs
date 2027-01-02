@@ -1534,8 +1534,9 @@ fn rule_3_the_name_is_the_last_segment_of_the_url_of_the_remote_origin() {
 fn rule_3_the_name_follows_the_rules_of_the_id_and_the_quote() {
     let d = draft_with_remote("git@example.com:acme/My-Repo.git");
     assert!(has(&d, "    my_repo = system 'My-Repo' {"), "{d}");
+    // A name with another character is no name: the next source (the folder) gives it.
     let d = draft_with_remote("git@example.com:acme/it's.git");
-    assert!(has(&d, "    it_s = system 'it\\'s' {"), "{d}");
+    assert!(has(&d, "    shop = system 'shop' {"), "{d}");
     let d = draft_with_remote("git@example.com:acme/view.git");
     assert!(has(&d, "    view_ = system 'view' {"), "{d}");
 }
@@ -1745,4 +1746,177 @@ services:
     ];
     let relations = real_check(real.to_str().unwrap(), "anchors", "shop", &files);
     assert_eq!(relations, 3);
+}
+
+// The round of the checks of change 3: the work bound, the secrets in a URL, the fetch URL,
+// a long list and the names of anchors.
+
+/// The time of `adopt --system` on the tree, and its output.
+fn timed(t: &Tree) -> (std::time::Duration, String) {
+    let start = std::time::Instant::now();
+    let (code, out, err) = t.repo.run(&["adopt", "--system"]);
+    assert_eq!(code, 0, "{err}");
+    (start.elapsed(), out)
+}
+
+/// A compose file with the anchor `a` (an image) and 3 anchors and a service that each merge
+/// a list of `k` aliases of the anchor before.
+fn wide_compose(k: usize) -> String {
+    let list = |prev: &str| vec![format!("*{prev}"); k].join(", ");
+    format!(
+        "x-a: &a\n    image: busybox\nx-b: &b\n    <<: [{}]\nx-c: &c\n    <<: [{}]\nx-d: &d\n    <<: [{}]\nservices:\n    web:\n        <<: [{}]\n",
+        list("a"),
+        list("b"),
+        list("c"),
+        list("d")
+    )
+}
+
+#[test]
+fn rule_1_the_work_for_1_service_is_bounded() {
+    // 150 aliases at each of 4 levels: the service gives nothing, and the run is fast.
+    let t = tree(&[(COMPOSE, &wide_compose(150))]);
+    let (time, out) = timed(&t);
+    assert!(ids(&out).is_empty(), "{out}");
+    assert!(time.as_secs_f64() < 1.0, "{time:?}");
+    // A small file of the same shape gives the service.
+    let t = tree(&[(COMPOSE, &wide_compose(3))]);
+    assert_eq!(ids(&timed(&t).1), ["web"]);
+}
+
+#[test]
+fn rule_1_a_service_that_resolves_1000_aliases_gives_a_container_and_1001_give_nothing() {
+    for (k, want) in [(1000, 1), (1001, 0)] {
+        let list = vec!["*a"; k].join(", ");
+        let compose =
+            format!("x-a: &a\n    image: busybox\nservices:\n    web:\n        <<: [{list}]\n");
+        let t = tree(&[(COMPOSE, &compose)]);
+        assert_eq!(ids(&timed(&t).1).len(), want, "{k}");
+    }
+}
+
+#[test]
+fn rule_1_a_list_of_100000_items_is_read_in_linear_time() {
+    // The bound is wide, for the slow build of the tests: a read that is quadratic takes
+    // minutes.
+    let items: String = (0..100_000)
+        .map(|n| format!("            - a{n}\n"))
+        .collect();
+    let compose = format!(
+        "services:\n    web:\n        build: ./web\n        depends_on:\n{items}    db:\n        image: pg\n"
+    );
+    let t = tree(&[(COMPOSE, &compose), ("web/x", "x\n")]);
+    let (time, out) = timed(&t);
+    assert_eq!(ids(&out), ["web", "db"], "{out}");
+    assert!(time.as_secs_f64() < 3.0, "{time:?}");
+    // The same with the list at the indent of its key, and with many anchors.
+    let items: String = (0..100_000).map(|n| format!("        - a{n}\n")).collect();
+    let anchors: String = (0..20_000)
+        .map(|n| format!("x-{n}: &n{n}\n    image: i\n"))
+        .collect();
+    let compose = format!(
+        "{anchors}services:\n    web:\n        build: ./web\n        depends_on:\n{items}    db:\n        <<: *n19999\n"
+    );
+    let t = tree(&[(COMPOSE, &compose), ("web/x", "x\n")]);
+    let (time, out) = timed(&t);
+    assert_eq!(ids(&out), ["web", "db"], "{out}");
+    assert!(time.as_secs_f64() < 3.0, "{time:?}");
+}
+
+#[test]
+fn rule_1_a_name_of_an_anchor_is_any_text_up_to_a_space_a_comma_or_a_bracket() {
+    let compose = "\
+x-base: &base.v1
+    build: ./web
+x-ü: &ü:2
+    image: redis:7
+x-at: &a@b/c
+    depends_on: [db]
+services:
+    web:
+        <<: [*base.v1, *a@b/c]
+    cache:
+        <<: *ü:2
+    db:
+        image: pg
+";
+    let d = compose_draft(compose, &[("web/x", "x\n")]);
+    assert_eq!(ids(&d), ["web", "cache", "db"], "{d}");
+    assert_eq!(relations(&d), ["web -> shop.db"], "{d}");
+}
+
+/// The text of every output of a run that holds a secret: the draft, the JSON, the file.
+fn outputs_of(t: &Tree) -> String {
+    let (_, json, err) = t.repo.run(&["adopt", "--system", "--json"]);
+    let (_, text, err2) = t.repo.run(&["adopt", "--system", "--write"]);
+    format!(
+        "{json}{err}{text}{err2}{}",
+        t.repo.read("docs/system/model.c4")
+    )
+}
+
+#[test]
+fn rule_3_a_query_a_fragment_or_a_form_with_no_path_never_gives_a_secret() {
+    for (url, want) in [
+        ("https://host/o/widgets.git?private_token=S3CRET", "widgets"),
+        ("https://host/o/n.git#S3CRET", "n"),
+        ("https://host/o/n?a=b/S3CRET", "n"),
+        ("user:S3CRET@host", "shop"),
+        ("//user:S3CRET@host", "shop"),
+        ("https:user:S3CRET@host", "shop"),
+        ("https://user:to/S3CRET@host", "shop"),
+        ("user:S3CRET@host:n", "shop"),
+        ("ext::ssh -i /k S3CRET@h", "shop"),
+        ("https://host/o/N%20S3CRET", "shop"),
+        ("https://host/o/S3CRET%2Fn.git", "shop"),
+        ("https://host/o/a b", "shop"),
+    ] {
+        let t = tree(&PARTS);
+        t.repo.git(&["remote", "add", "origin", url]);
+        let all = outputs_of(&t);
+        assert!(
+            !all.contains("S3CRET") && !all.to_lowercase().contains("s3cret"),
+            "{url}: {all}"
+        );
+        assert!(all.contains(&format!("system '{want}'")), "{url}: {all}");
+    }
+}
+
+#[test]
+fn rule_3_a_plain_url_still_gives_its_name() {
+    for url in [
+        "https://user:S3CRET@host/o/n.git",
+        "git@host:o/n.git",
+        "ssh://host/n",
+        "https://host/o/n/",
+        "https://host/o/n.git/",
+        "host:n",
+    ] {
+        let t = tree(&PARTS);
+        t.repo.git(&["remote", "add", "origin", url]);
+        let all = outputs_of(&t);
+        assert!(!all.contains("S3CRET"), "{url}: {all}");
+        assert!(all.contains("system 'n'"), "{url}: {all}");
+    }
+}
+
+#[test]
+fn rule_3_the_first_url_of_the_remote_origin_gives_the_name() {
+    let t = tree(&PARTS);
+    t.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@example.com:acme/fetch-repo.git",
+    ]);
+    t.repo.git(&[
+        "remote",
+        "set-url",
+        "--add",
+        "origin",
+        "git@example.com:acme/push-repo.git",
+    ]);
+    let d = t.draft();
+    assert!(has(&d, "    fetch_repo = system 'fetch-repo' {"), "{d}");
+    assert!(!d.contains("push"), "{d}");
 }
