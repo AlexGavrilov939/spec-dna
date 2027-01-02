@@ -264,13 +264,13 @@ Then 2 CI jobs are possible:
 - run: spec-dna check --base origin/main
 ```
 
-A pull request that changes nothing that LikeC4 reads can skip the run of LikeC4. Give the target branch to `--base`:
+A pull request can skip the run of LikeC4 when the files of the model, the export, the stamp, the table `[system]` and the script are the same as at the target branch. Give the target branch to `--base`:
 
 ```yaml
 - run: spec-dna system build --check --base origin/main
 ```
 
-The command compares these with their state at `origin/main`: each file below the model folder (any file, also one that git ignores), the export, the stamp, the table `[system]` and the script of `[system] command` (if it has a `/`). If all are equal, it does not start LikeC4, and it prints that it skipped. If 1 differs, it prints which one and runs the whole check. A hand edit of the export, also with a new stamp, differs, so it runs and fails. The skip is safe only if `origin/main` itself passed `system build --check`, so keep the whole check on the target branch. The command does not compare the program that the script starts, the version of Node or `SPEC_DNA_LIKEC4`. On the repository of spec-dna, one skip took 40 to 49 ms and one whole check took 939 to 965 ms (5 runs each, one machine, LikeC4 1.62.0). [system build --check --base](../commands.md#system-build---check---base) gives the rules and the limits.
+The command compares these with their state at `origin/main`: each file below the model folder (any file, also one that git ignores), the export, the stamp, the table `[system]` and the script of `[system] command` (if it has a `/`). If all are equal, it does not start LikeC4, and it prints that it skipped. If 1 differs, it prints which one and runs the whole check. A hand edit of the export, also with a new stamp, differs, so it runs and fails. The skip is safe only if `origin/main` itself passed `system build --check`, so keep the whole check on the target branch. The command does not compare the program that the script starts, the version of Node or `SPEC_DNA_LIKEC4`. It cannot see a file outside the model folder. So it runs LikeC4 when the folder has a link, a submodule, a configuration script (`likec4.config.mjs` and similar) or a JSON configuration with `include`, because each can make LikeC4 read such a file. On the repository of spec-dna, one skip took 40 to 49 ms and one whole check took 939 to 965 ms (5 runs each, one machine, LikeC4 1.62.0). [system build --check --base](../commands.md#system-build---check---base) gives the rules and the limits.
 
 `--check` does not compare the ids of the relations, because an export of 0.12.1 has other ids than the export that `system build` writes now. It does not compare the views.
 

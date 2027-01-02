@@ -589,11 +589,11 @@ With `--json`, the command prints 1 object on the standard output, and a differe
 
 ### system build --check --base
 
-`system build --check --base <rev>` skips the run of LikeC4 when nothing that LikeC4 reads has changed since the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). `<rev>` is a name that git resolves to a commit, such as `origin/main` or a commit id. A form that git cannot resolve to a commit, such as `:/text`, is refused: the command runs the whole check. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
+`system build --check --base <rev>` skips the run of LikeC4 when 5 items of the working tree are equal to those of the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). The command compares files. It does not read the model, and it cannot see a change of a file outside the model folder that LikeC4 reads in another way than the rules below name. `<rev>` is a name that git resolves to a commit, such as `origin/main` or a commit id. A form that git cannot resolve to a commit, such as `:/text`, is refused: the command runs the whole check. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
 
 The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit. It compares content, not `git diff`, so a file that git ignores counts:
 
-1. The files of the model: each file below the folder `[system] model`, as a path and bytes. The commit has its tracked files. The working tree has each file on the disk, also a file that git ignores, because LikeC4 reads it. Any file counts, not only the sources that the stamp hashes: LikeC4 also reads, for example, `.likec4rc`, `likec4.config.mjs` and a file of another extension. The item also differs if a symbolic link or a submodule is below the folder in the commit or on the disk (the command follows no link), or if a file of the folder whose name starts with `likec4.config` or is `.likec4rc` has the text `include` on either side, because LikeC4 can then read files outside the folder.
+1. The files of the model: each file below the folder `[system] model`, as a path and bytes. The commit has its tracked files. The working tree has each file on the disk, also a file that git ignores, because LikeC4 reads it. Any file counts, not only the sources that the stamp hashes: LikeC4 also reads, for example, `.likec4rc` and a file of another extension. The command follows no link. The item also differs if a symbolic link or a submodule is below the folder, in the commit or on the disk, because LikeC4 can then read a file outside the folder, and the command cannot see that file. It also differs if the folder has a configuration file of LikeC4 on either side: a file whose name starts with `likec4.config` or with `.likec4` (upper and lower case are the same). If it is a script (any extension except `.json` and `.jsonc`, and a name other than `.likec4rc`), the item always differs, because a script can import a module outside the folder, and that module can hold the lists `include` and `exclude`. If it is JSON (`.json`, `.jsonc` or `.likec4rc`), the item differs when its text has `include` or the 2 characters `\u`, which can spell it.
 2. The bytes of the export.
 3. The bytes of the stamp.
 4. The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree.
@@ -613,7 +613,7 @@ If 1 item differs, or git cannot read `<rev>` as a commit, the command runs the 
 spec-dna: note: system build --check: the export differs from `origin/main`; it runs LikeC4
 ```
 
-The result, the output and the exit codes are then those of the whole check. A hand edit of the export, also with a new stamp that matches the edited export, differs from the export of the commit, so it runs the whole check and fails with exit code 1. An edit of a file below the model folder, of `[system]` or of the script does the same. An edit of a file outside the model folder, or outside the other 4 items, does not run LikeC4.
+The result, the output and the exit codes are then those of the whole check. A hand edit of the export, also with a new stamp that matches the edited export, differs from the export of the commit, so it runs the whole check and fails with exit code 1. An edit of a file below the model folder, of `[system]` or of the script does the same. A model folder that has a configuration script always runs LikeC4. An edit of a file outside the model folder, and outside the other 4 items, does not run LikeC4, when no configuration of the folder can read that file.
 
 With `--json`, the object has the 6 keys of `--check` and 2 more: `skipped` (`true` if the command skipped LikeC4) and `base` (`<rev>` as given). With `--base`, each object has these 2 keys, also the object of a stop by step 2. Without `--base`, the output has no such keys.
 
@@ -624,6 +624,7 @@ These limits keep the skip safe, and they can stop it when nothing changed:
 - With `core.autocrlf=true`, the files on the disk differ from the files of the commit, so an unchanged checkout never skips.
 - A script, or a source, that is a link in the commit never skips.
 - A file below the model folder that git ignores, or junk there such as `.DS_Store`, stops the skip.
+- A configuration script in the model folder, such as `likec4.config.mjs`, stops the skip.
 
 One run on one machine, with LikeC4 1.62.0 and the release build, on the repository of spec-dna (a model folder of 1 file): 5 runs of a skip took 40 to 49 ms, and 5 runs of the whole check took 939 to 965 ms. The skip walks the model folder and runs a few git commands, so its time grows with the files below the folder. The time of the whole check depends on the model and on LikeC4.
 
