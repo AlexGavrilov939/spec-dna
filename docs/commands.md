@@ -3580,6 +3580,7 @@ These limits stay:
   - An earlier root service and a later service with an image only: the draft has 1 container, the root one. The image comment is not there.
 - The name of the system comes from the git configuration that git reads for the repository. A `remote.origin.url` in the global or the system configuration names the system too. If the repository has a separate git folder (`git init --separate-git-dir`) that is named `.git`, the system gets the name of the folder that holds it. A separate git folder with another name gives the name of the folder of the root.
 - A merge list written on 2 lines (`<<: [*a` and then `, *b]`) gives only the first alias. The reader takes 1 line for the key, so it drops the second alias, and it prints no message.
+- The limit of 10000 lines counts lines, not bytes. A very long line of an anchor that a service merges many times takes time in proportion to the length of the line.
 - The reader keeps the draft in memory. A compose file with thousands of services that each merge thousands of `depends_on` entries gives a very large draft and needs much memory. The limit of 10000 lines bounds the time to read a service, and not the size of the draft.
 
 ## import
