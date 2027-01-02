@@ -26,6 +26,7 @@ use crate::model::{Corpus, DocType, LinkRes, Res};
 use crate::mv;
 use crate::parse::{ParsedDoc, RefKind, parse};
 use crate::repo::{self, Fatal, Repo};
+use crate::system;
 use crate::upgrade_config::{self, ConfigOpts};
 use crate::upgrade_docs::{
     Basis, Classified, DocsPlan, Fate, MoveKind, Tree, TreeData, areas_of, classify, plan_docs_also,
@@ -2141,6 +2142,16 @@ pub fn run(repo: &Repo, o: &RunOpts) -> Result<u8, Fatal> {
         }
         if !o.dry_run && !plan.is_empty() {
             write_all(repo, &plan)?;
+        }
+        // One line on the standard error, so the output stays as it was. It
+        // changes no file, and a second run gives it again until the build.
+        if let Some(sys) = plan.fin.system.as_ref().filter(|s| s.tracked)
+            && system::has_old_relation_ids(&repo.root, &sys.export)
+        {
+            eprintln!(
+                "spec-dna: note: `{}` has relation ids of the old form; the next `spec-dna system build` rewrites them",
+                sys.export
+            );
         }
         if o.json {
             println!("{}", output_json(&plan, &files, &proof, &report, o.dry_run));

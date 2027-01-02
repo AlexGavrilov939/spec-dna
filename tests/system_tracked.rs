@@ -732,11 +732,12 @@ fn rule_7_the_option_check_takes_no_other_option_than_json() {
 fn rule_8_a_stamp_of_a_copy_in_another_folder_gives_exit_code_0() {
     let a = tree(TABLE);
     assert_eq!(a.build().0, 0);
-    // Another folder: LikeC4 gives other ids of relations for the same sources.
+    // Another folder: LikeC4 gives other ids of relations for the same sources,
+    // and `system build` gives them the same ids (ADR 0065).
     let b = tree(TABLE);
     b.set_body(&edit("\"r1\"", "\"r7\"").replacen("\"id\":\"r1\"", "\"id\":\"r7\"", 1));
     assert_eq!(b.build().0, 0);
-    assert!(a.repo.read(EXPORT) != b.repo.read(EXPORT));
+    assert!(a.repo.read(EXPORT) == b.repo.read(EXPORT));
     b.equal("own build");
     for file in [EXPORT.to_string(), format!("{EXPORT}.stamp")] {
         b.repo.write(&file, &a.repo.read(&file));
@@ -776,11 +777,9 @@ fn rule_8_the_real_likec4_gives_exit_code_0_in_2_folders_of_another_depth() {
         let (code, out, err) = run(r, &["system", "build"]);
         assert_eq!(code, 0, "{out}{err}");
     }
-    // Only the ids of the relations differ between the 2 exports (LikeC4 1.62.0).
-    assert!(
-        a.read(EXPORT) != b.read(EXPORT),
-        "the exports are byte-equal"
-    );
+    // `system build` gives the relations ids that depend only on the model, so
+    // the 2 exports are equal (LikeC4 1.62.0, ADR 0065).
+    assert!(a.read(EXPORT) == b.read(EXPORT), "the exports differ");
     for r in [&a, &b] {
         let (code, out, err) = run(r, &["system", "build", "--check"]);
         assert_eq!((code, err.as_str()), (0, ""), "{out}");

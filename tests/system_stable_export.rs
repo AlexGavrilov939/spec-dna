@@ -236,8 +236,12 @@ fn rule_4_an_id_in_another_place_keeps_the_export_of_likec4_and_warns_once() {
 #[test]
 fn rule_4_an_escaped_spelling_of_an_id_is_the_same_id() {
     let t = tree(TABLE);
-    // `\u005a` is the letter Z, so the token `"\u005aZa"` is the id `ZZa`.
-    t.set_body(&TEMPLATE.replace(r#""hash":"h1""#, r#""hash":"\u005aZa""#));
+    // `\u0073` is the letter s, the first letter of the tag: the token is the id `<tag>a`.
+    let tag = t.tag();
+    let escaped = format!("\\u0073{}a", &tag[1..]);
+    let body =
+        with_tag(TEMPLATE, &tag).replace(r#""hash":"h1""#, &format!(r#""hash":"{escaped}""#));
+    t.set_body(&body);
     let (code, out, err) = t.build();
     assert_eq!(code, 0, "{out}{err}");
     assert_eq!(err.lines().count(), 1, "{err}");

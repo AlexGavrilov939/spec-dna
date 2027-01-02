@@ -504,7 +504,18 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
     let dir = full.parent().unwrap_or(&repo.root);
     std::fs::create_dir_all(dir).map_err(|e| Fatal::Io(format!("{}: {e}", sys.export)))?;
     let bytes = run_export(repo, &sys, &version, dir)?;
-    let elements = elements_of(&parse_export(&bytes)?).len();
+    let parsed = parse_export(&bytes)?;
+    let elements = elements_of(&parsed).len();
+    let bytes = match stable_ids(&bytes, &parsed) {
+        Ok(Some(stable)) => stable,
+        Ok(None) => bytes,
+        Err(id) => {
+            eprintln!(
+                "spec-dna: warning: the relation id `{id}` is also in another place of the export, so `system build` wrote the export of LikeC4 as it is; its relation ids can differ in another folder"
+            );
+            bytes
+        }
+    };
     let text = String::from_utf8_lossy(&bytes);
     let write = |path: &Path, text: &str| {
         crate::mv::write_file(path, text)
@@ -541,6 +552,189 @@ pub fn build(repo: &Repo, config: &Config) -> Result<Built, Fatal> {
         export_hash: stamp.export,
         elements,
     })
+}
+
+/// The text of a value with no space and the key order of the value.
+fn compact(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Num(n) => out.push_str(&n.to_string()),
+        Value::Str(s) => json::string(out, s),
+        Value::Arr(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                compact(item, out);
+            }
+            out.push(']');
+        }
+        Value::Obj(fields) => {
+            out.push('{');
+            for (i, (k, item)) in fields.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json::string(out, k);
+                out.push(':');
+                compact(item, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// The relations of an export, in the order of the file: the object
+/// `relations`, then the object `relations` of `deployments`.
+fn relation_entries(root: &Value) -> Vec<&(String, Value)> {
+    let objects = [
+        root.get("relations"),
+        root.get("deployments").get("relations"),
+    ];
+    let fields = objects.iter().filter_map(|o| match o {
+        Value::Obj(f) => Some(f),
+        _ => None,
+    });
+    fields.flatten().collect()
+}
+
+/// Is `id` the form of a relation id of `system build`: `r` and 16 digits?
+fn is_stable_id(id: &str) -> bool {
+    id.len() == 17 && id.starts_with('r') && id[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Does the export have a relation with an id of another form? `upgrade` asks.
+/// It is `false` for an export that it cannot read.
+pub fn has_old_relation_ids(root: &Path, export: &str) -> bool {
+    let Ok(Some(bytes)) = read_file(root, export) else {
+        return false;
+    };
+    let parsed = std::str::from_utf8(&bytes)
+        .map_err(drop)
+        .and_then(|t| json::parse(t).map_err(drop));
+    parsed.is_ok_and(|v| relation_entries(&v).iter().any(|(id, _)| !is_stable_id(id)))
+}
+
+/// The new id of each relation (rule 1 of the change `system-stable-export`).
+/// It hashes the text of the relation with no field `id`. A text that 2
+/// relations share also takes the number of the relation among them, from 0.
+/// The error is an id that the build cannot replace.
+fn new_ids(entries: &[&(String, Value)]) -> Result<Vec<(String, String)>, String> {
+    let mut texts = Vec::new();
+    let mut shared: BTreeMap<String, usize> = BTreeMap::new();
+    for (id, relation) in entries {
+        let Value::Obj(fields) = relation else {
+            return Err(id.clone());
+        };
+        if !matches!(relation.get("id"), Value::Null) && relation.get("id").as_str() != Some(id) {
+            return Err(id.clone());
+        }
+        let without: Vec<_> = fields.iter().filter(|(k, _)| k != "id").cloned().collect();
+        let mut text = String::new();
+        compact(&Value::Obj(without), &mut text);
+        *shared.entry(text.clone()).or_default() += 1;
+        texts.push(text);
+    }
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for ((id, _), text) in entries.iter().zip(&texts) {
+        let n = seen.entry(text).or_default();
+        let input = if shared[text] > 1 {
+            format!("{text}\n{n}")
+        } else {
+            text.clone()
+        };
+        *n += 1;
+        out.push((id.clone(), format!("r{}", hex(input.as_bytes()))));
+    }
+    Ok(out)
+}
+
+/// Gives each relation of an export an id that depends only on the model (rules
+/// 1 and 2 of the change `system-stable-export`). The new text differs from the
+/// old text in the tokens that are an old id, and only there. `None`: the
+/// export has no relation. The error is an old id that is also in another place
+/// of the export, or that has no usable relation: the caller keeps the text.
+fn stable_ids(bytes: &[u8], root: &Value) -> Result<Option<Vec<u8>>, String> {
+    let entries = relation_entries(root);
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let ids = new_ids(&entries)?;
+    let mut map: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
+    for ((old, new), (_, relation)) in ids.iter().zip(&entries) {
+        // The key, and the field `id` if there is one.
+        let places = 1 + usize::from(relation.get("id").as_str().is_some());
+        if map.insert(old, (new, places)).is_some() {
+            return Err(old.clone());
+        }
+    }
+    // The entries of the lists `relations` of the edges of the views.
+    if let Value::Obj(views) = root.get("views") {
+        for (_, view) in views {
+            for edge in view.get("edges").as_arr() {
+                let listed = edge.get("relations").as_arr().iter();
+                for id in listed.filter_map(Value::as_str) {
+                    if let Some(entry) = map.get_mut(id) {
+                        entry.1 += 1;
+                    }
+                }
+            }
+        }
+    }
+    rewrite(bytes, &map, &ids)
+}
+
+/// Replaces each string token of `text` that is an old id with its new id. It
+/// counts the tokens of each old id. A count that is not the count of the
+/// places of the structure is the error. The other bytes stay.
+fn rewrite(
+    bytes: &[u8],
+    map: &BTreeMap<&str, (&str, usize)>,
+    ids: &[(String, String)],
+) -> Result<Option<Vec<u8>>, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| String::new())?;
+    let raw = text.as_bytes();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut out = String::with_capacity(text.len());
+    let (mut copied, mut i) = (0, 0);
+    while i < raw.len() {
+        if raw[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let mut end = i + 1;
+        while end < raw.len() && raw[end] != b'"' {
+            end += if raw[end] == b'\\' { 2 } else { 1 };
+        }
+        let token = &text[i..=end.min(raw.len() - 1)];
+        let inner = &token[1..token.len() - 1];
+        let decoded = if inner.contains('\\') {
+            json::parse(token)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+        } else {
+            Some(inner.to_string())
+        };
+        if let Some((d, (new, _))) = decoded.as_deref().and_then(|d| Some((d, map.get(d)?))) {
+            *counts.entry(d.to_string()).or_default() += 1;
+            out.push_str(&text[copied..i]);
+            out.push('"');
+            out.push_str(new);
+            out.push('"');
+            copied = i + token.len();
+        }
+        i += token.len();
+    }
+    out.push_str(&text[copied..]);
+    for (old, _) in ids {
+        if counts.get(old).copied().unwrap_or(0) != map[old.as_str()].1 {
+            return Err(old.clone());
+        }
+    }
+    Ok(Some(out.into_bytes()))
 }
 
 /// The object `elements` of an export that `parse_export` accepted.
