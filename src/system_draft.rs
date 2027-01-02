@@ -13,7 +13,8 @@ const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compo
 const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba self shape size sizing specification style summary super tag tail technology this title true variant view views where with";
 const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments in the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
 
-/// A container. `dir` is `None` for a service that has an image and no build.
+/// A container. `dir` is `None` for a service that has an image and no build, and for a
+/// root service (`root`).
 #[derive(Default)]
 struct Cand {
     id: String,

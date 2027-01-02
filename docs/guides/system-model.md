@@ -223,7 +223,7 @@ The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-a
 - The version in the script must be equal to `[system] likec4`. spec-dna writes the value of `likec4` in the stamp, and it does not read the script.
 - The 2 starts of `system build` with this script took about 1 minute in this run.
 
-SD653 does not report the script that `[system] command` names, for example `tools/likec4.sh`. Write its path with a `/`: a value with no `/` names a program on `PATH`.
+If the script has a code extension, such as `tools/likec4.sh`, SD653 does not report it when `[system] command` names it. Write the path with a `/`: a value with no `/` names a program on `PATH`.
 
 The export of this script and the export of the LikeC4 of the machine had the same bytes for the same model. `spec-dna system build --check` gave exit 0 in both directions: an export that the container made, checked with the machine, and the reverse.
 

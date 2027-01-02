@@ -1127,6 +1127,40 @@ services:
 }
 
 #[test]
+fn rule_1_the_image_of_the_service_wins_and_an_own_image_that_is_not_read_still_wins() {
+    let compose = "\
+x-img: &img
+    image: base:1
+x-build: &build
+    build: ./a
+x-first: &first
+    image: first:1
+x-second: &second
+    image: second:1
+services:
+    own:
+        <<: *img
+        image: own:1
+    blank:
+        <<: *img
+        image:
+    plain:
+        <<: *build
+        build:
+    both:
+        <<: [*first, *second]
+    inherits:
+        <<: *img
+";
+    let d = compose_draft(compose, &[("a/x", "x\n")]);
+    assert_eq!(ids(&d), ["both", "inherits", "own"], "{d}");
+    assert!(has(&d, "        // image: own:1"), "{d}");
+    assert!(has(&d, "        // image: first:1"), "{d}");
+    assert!(has(&d, "        // image: base:1"), "{d}");
+    assert!(!d.contains("second:1"), "{d}");
+}
+
+#[test]
 fn rule_1_a_list_of_aliases_gives_the_first_alias_the_win() {
     // Each service has its own pair, so the first alias of each pair shows in the relations.
     let compose = "\
