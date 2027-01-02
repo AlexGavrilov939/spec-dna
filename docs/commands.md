@@ -604,7 +604,7 @@ A file that is absent in the commit or in the working tree differs. A path of th
 If the 5 items are equal, the command does not start LikeC4, writes no file and exits with 0. It prints 1 line on the standard output:
 
 ```text
-.spec-dna/system.json: skipped LikeC4 1.62.0: the hash of the sources, the export, the stamp, the table [system] and the script are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
+.spec-dna/system.json: skipped LikeC4 1.62.0: the hash of the sources, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
 ```
 
 If 1 item differs, or git cannot read `<rev>` as a commit, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that names the first item that differs, in the order above:

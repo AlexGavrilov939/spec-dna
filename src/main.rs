@@ -3114,7 +3114,7 @@ fn system_check_cmd(repo: &Repo, a: &Args, cfg: &config::Config) -> Result<u8, F
     }
     match &c.base {
         Some(rev) if c.skipped => println!(
-            "{}: skipped LikeC4 {}: the hash of the sources, the export, the stamp, the table [system] and the script are equal to those of `{rev}`; this is safe only if `{rev}` passed `system build --check`",
+            "{}: skipped LikeC4 {}: the hash of the sources, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `{rev}`; this is safe only if `{rev}` passed `system build --check`",
             c.export, c.likec4
         ),
         _ => println!(

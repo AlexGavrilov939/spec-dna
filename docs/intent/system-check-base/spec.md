@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A cheap check before a merge: spec
 
@@ -7,13 +7,13 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules. [ADR 0065](../../adr/0065-a-stable-export-and-a-cheap-check.md) gives the reasons.
 
-Rule 1 (the option): `system build --check` takes the option `--base <rev>`. `--base` with no `--check`, or with another command, is a usage error with exit code 2 and the same text as any other option that the command does not take. Without `--base`, `--check` gives the same output, the same files and the same exit codes as in 0.12.1.
+Rule 1 (the option): `system build --check` takes the option `--base <rev>`. `system build --base <rev>` with no `--check` is a usage error with exit code 2. The other commands keep their behaviour. Without `--base`, `--check` gives the same output, the same files and the same exit codes as in 0.12.1, except that its usage error for an option that it does not take names `--base` too.
 
 Rule 2 (the first step): with `--base`, the command first does steps 1 and 2 of `--check` (ADR 0064): it stops with exit code 3 if `[system] likec4` is absent, and it reads the export and the stamp as `check` does. If SD651 or SD652 would report them, it stops with exit code 1 and the cause, and it does not skip. It refuses a link in the path of the export, the stamp or the model as before.
 
-Rule 3 (the comparison): with `--base`, the command then compares 5 items of the working tree with their state in the commit `<rev>`. (1) The sources of the model: the hash that the stamp uses, of the files below `[system] model` that are a source of the model, computed from the files of the commit and from the files of the working tree. (2) The bytes of the export. (3) The bytes of the stamp. (4) The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree. (5) If `[system] command` has a `/`, the bytes of the script at that path. A file that is absent in the commit or in the working tree differs. A value of `command` with no `/` names a program on the search path, and it has no item. The command does not compare the program that the script starts, the version of Node or the variable `SPEC_DNA_LIKEC4`.
+Rule 3 (the comparison): with `--base`, the command then compares 5 items of the working tree with their state in the commit `<rev>`. (1) The sources of the model: the hash that the stamp uses, of the files below `[system] model` that are a source of the model, computed from the files of the commit and from the files of the working tree. (2) The bytes of the export. (3) The bytes of the stamp. (4) The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree. (5) If `[system] command` has a `/`, the bytes of the script at that path. A file that is absent in the commit or in the working tree differs. A path of the script that a commit cannot hold (an absolute path, or a path with `..`) always differs. A value of `command` with no `/` names a program on the search path, and it has no item. The command does not compare the program that the script starts, the version of Node or the variable `SPEC_DNA_LIKEC4`.
 
-Rule 4 (the skip): if the 5 items are equal, the command does not start LikeC4, does not write a file and exits with 0. It prints 1 line on the standard output that says that it skipped LikeC4, names the 5 items and `<rev>`, and says that this is safe only if `<rev>` passed `system build --check`. With `--json` it prints the object of 0.12.1 with 2 more keys: `skipped` (true) and `base` (`<rev>`).
+Rule 4 (the skip): if the 5 items are equal, the command does not start LikeC4, does not write a file and exits with 0. It prints 1 line on the standard output that says that it skipped LikeC4, names the items (the script only if `[system] command` names one) and `<rev>`, and says that this is safe only if `<rev>` passed `system build --check`. With `--json` it prints the object of 0.12.1 with 2 more keys: `skipped` (true) and `base` (`<rev>`). With `--json` and `--base`, each object has these 2 keys, also for a stop by rule 2.
 
 Rule 5 (a difference): if 1 item differs, or `<rev>` is not a commit that git can read, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that starts with `spec-dna: note: system build --check:`, names the first item that differs in the order of rule 3, and says that it runs LikeC4. With `--json` the object has `skipped` (false) and `base`. The result, the output and the exit codes are those of the whole check.
 
