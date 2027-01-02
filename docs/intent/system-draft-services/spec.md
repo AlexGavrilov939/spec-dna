@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A better draft of the system model: spec
 
@@ -7,7 +7,7 @@ status: approved
 
 None. This repository has no layer of requirements. The change sets these rules. [ADR 0065](../../adr/0065-a-stable-export-and-a-cheap-check.md) gives the reasons.
 
-Rule 1 (the merge key): the compose reader takes a service that has the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`), or a block list of aliases. An alias names the anchor of a mapping in the same file, such as `x-base: &base` or `web: &web`. The service gets the keys `build`, `image` and `depends_on` of each merged mapping as defaults. A key of the service wins over a key of the mapping. For a list of aliases, the first alias wins over the next ones. A mapping that itself has a merge key is read to a depth of 4. A service whose merge key names no anchor of the file, names a scalar, loops, or goes deeper than 4 gives nothing, as in 0.12.1. A service with `extends` gives nothing, as in 0.12.1.
+Rule 1 (the merge key): the compose reader takes a service that has the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`), or a block list of aliases. An alias names the anchor of a mapping in the same file, such as `x-base: &base` or `web: &web`. The service gets the keys `build`, `image` and `depends_on` of each merged mapping as defaults. A key of the service wins over a key of the mapping. For a list of aliases, the first alias wins over the next ones. A mapping that itself has a merge key is read to a depth of 4. A service whose merge key names no anchor of the file, names a scalar, loops, or goes deeper than 4 gives nothing, as in 0.12.1. A service with `extends` gives nothing, as in 0.12.1. A service line that has an anchor (`web: &web`) is a service: its keys are read as for any service, and it is also the mapping of that anchor. An anchor must come before its alias in the file. A service with 2 merge keys gives nothing.
 
 Rule 2 (the root): a service whose build context is the root of the repository (`build: .`, `build: ./`, or `build:` with `context: .` or `context: ./`) becomes a container with no `paths`. Its title is the name of the service. The draft has the comment `// build context: the root of the repository` above it. The `depends_on` of the service, and the `depends_on` of another service that names it, stay in the draft as relation comments, as for any other service. A service with a `build` of the root and an `image` is a root service. The root is no candidate for a directory with `paths`.
 
@@ -15,7 +15,7 @@ Rule 3 (the name): the system of the draft gets the name of the repository, for 
 
 Rule 4 (SD653): a file whose path is the script that `[system] command` names is not reported by SD653 as code with no owner. The value counts as a path only if it has a `/`, and a leading `./` is ignored. A value with no `/` names no file. SD653 for each other file is as in 0.12.1, and the owner of the script by `paths` stays valid.
 
-Rule 5 (no other change): for a repository that has no remote `origin`, is no worktree, and has no merge key and no root service in its compose files, `adopt --system` gives the same output and the same exit codes as in 0.12.1. `--write` writes the same file. `adopt --system` still changes no file without `--write`.
+Rule 5 (no other change): for a repository that has no remote `origin`, is no worktree, and has no merge key, no anchor on a service line and no root service in its compose files, `adopt --system` gives the same output and the same exit codes as in 0.12.1. `--write` writes the same file. `adopt --system` still changes no file without `--write`.
 
 ## Interfaces
 

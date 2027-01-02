@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A better draft of the system model: plan
 
@@ -19,11 +19,11 @@ status: approved
 
 ## Order
 
-- [ ] t1: Write the tests of rules 1 to 5, with compose files that use anchors, a root service, a remote, a worktree and a runner script. Files: `tests/system_draft.rs`, `tests/system_checks.rs`. Verify: `cargo test --test system_draft --test system_checks` fails before t2.
-- [ ] t2: Add the reader of the merge key and the root service. Files: `src/system_draft.rs`. Verify: `cargo test --test system_draft` passes for rules 1, 2 and 5.
-- [ ] t3: Add the name of the repository. Files: `src/git.rs`, `src/system_draft.rs`. Verify: `cargo test --test system_draft` passes for rule 3.
-- [ ] t4: Skip the runner script in SD653. Files: `src/system_check.rs`, `src/diag.rs`. Verify: `cargo test --test system_checks` passes for rule 4.
-- [ ] t5: Write the pages, the lines of the changelog and the row of the owner. Files: `docs/commands.md`, `docs/guides/system-model.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
+- [x] t1: Write the tests of rules 1 to 5, with compose files that use anchors, a root service, a remote, a worktree and a runner script. Files: `tests/system_draft.rs`, `tests/system_checks.rs`. Verify: `cargo test --test system_draft --test system_checks` fails before t2.
+- [x] t2: Add the reader of the merge key and the root service. Files: `src/system_draft.rs`. Verify: `cargo test --test system_draft` passes for rules 1, 2 and 5.
+- [x] t3: Add the name of the repository. Files: `src/git.rs`, `src/system_draft.rs`. Verify: `cargo test --test system_draft` passes for rule 3.
+- [x] t4: Skip the runner script in SD653. Files: `src/system_check.rs`, `src/diag.rs`. Verify: `cargo test --test system_checks` passes for rule 4.
+- [x] t5: Write the pages, the lines of the changelog and the row of the owner. Files: `docs/commands.md`, `docs/guides/system-model.md`, `docs/diagnostics.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
 - [ ] t6: Run the acceptance pass: `spec-dna next system-draft-services` prints the prompt of `spec-dna accept system-draft-services`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
 ## Risks
