@@ -3453,11 +3453,11 @@ spec-dna adopt --system [--write] [--json]
 
 ### The candidates
 
-A candidate is a directory below the root that holds one of these files: `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `composer.json`, `Gemfile` or `Dockerfile`. A directory that a service of a compose file names as its build context is a candidate too. A service that has an `image` and no build is a candidate with no directory. The command reads the compose files `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` of the root only.
+A candidate is a directory below the root that holds one of these files: `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `composer.json`, `Gemfile` or `Dockerfile`. A directory that a service of a compose file names as its build context is a candidate too. A service that has an `image` and no build is a candidate with no directory. A service whose build context is the root of the repository is a candidate with no directory too ([the root service](#the-root-service)). The command reads the compose files `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` of the root only.
 
 These are no candidate:
 
-- The root. A manifest or a `Dockerfile` in the root gives no candidate.
+- The root as a directory. A manifest or a `Dockerfile` in the root gives no candidate, and no container has the `paths` of the root. A service with the root as its build context is the exception: it is a container with no `paths`.
 - A directory below another candidate. The draft lists it in a comment, and the element of the outer directory owns it.
 - A directory with a quote, a backslash, a glob character (`*`, `?`, `[`, `]`, `{`, `}` or `!`) or a control character in its path.
 - A build context that the command does not read, and a build context with no file in the tree.
@@ -3466,11 +3466,22 @@ These are no candidate:
 
 The reader takes lines, not YAML. It reads the key `services` of the top level, and for each service these forms:
 
-- `build: <dir>`, and `build:` with `context: <dir>` below it. A leading `./` and a last `/` do not count.
+- `build: <dir>`, and `build:` with `context: <dir>` below it. A leading `./` and a last `/` do not count. A value of `.` or `./` is the root ([the root service](#the-root-service)).
 - `image: <name>`.
 - `depends_on:` as a list (`- name`), as a map (`name:` with other keys below it), or as a flow list (`[a, b]`).
+- The merge key `<<` ([the merge key](#the-merge-key)).
 
-A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, an anchor, an alias, an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with a merge key (`<<`) or with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context of `.` or one that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, a service line with an anchor (`web: &web`), an alias as the value of a key (such as `image: *img`), an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+
+#### The merge key
+
+A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`) or a block list of aliases (`- *a` below `<<:`). An alias names an anchor of the same file, that is a line `key: &name` with a block mapping below it, such as `x-base: &base` at the top level or `web: &web` in a service. The anchor must come before the alias in the file. The service takes the keys `build`, `image` and `depends_on` of each mapping as defaults:
+
+- A key of the service wins over the same key of a mapping. The keys are not joined: a `depends_on` of the service replaces the list of the mapping.
+- For a list of aliases, the first alias wins over the next ones.
+- A mapping can have a merge key too. The reader follows at most 4 anchors in a chain. A key of the mapping wins over a key that it merges.
+
+A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or more than 1 merge key gives no candidate and no comment, as a service with `extends` does. A line `key: &name` only gives defaults: a service line with an anchor (`web: &web`) gives no candidate of its own, and a key outside `services` (such as `x-base`) is no service.
 
 ### The draft
 
@@ -3478,7 +3489,7 @@ The draft is the text of 1 LikeC4 source. It has 4 parts:
 
 - A comment that says that `spec-dna adopt --system` wrote it, and that a person must edit it.
 - The block `specification` with the kinds `system` and `container`.
-- The block `model`. It has 1 element of the kind `system`, named after the folder of the repository, and 1 element of the kind `container` for each candidate. The candidates are in the order of their paths, and the services with no directory come last. A container with a directory has the metadata `paths` with the glob `<directory>/**`. A container of a service with no directory has no `paths`, and a comment above it names its image.
+- The block `model`. It has 1 element of the kind `system`, named after the repository ([the name](#the-name-of-the-system)), and 1 element of the kind `container` for each candidate. The candidates are in the order of their paths, and the services with no directory come last. A container with a directory has the metadata `paths` with the glob `<directory>/**`. A container of a service with no directory has no `paths`, and a comment above it names its image. A root service has the comment `// build context: the root of the repository` in place of the image.
 - The block `views`. The view `index` shows the system. The view `containers` is `of` the system, and it shows its containers.
 
 The draft draws no relation: each relation that the command finds is a comment ([the comments](#the-comments-for-the-relations)).
@@ -3495,6 +3506,14 @@ The id of an element has only lower case ASCII letters, digits and `_`, and it s
 | 2 directories named `api` | `api`, `api_2` |
 
 Only the lower case ASCII letters and the digits of a name stay. A run of other characters, such as `-`, `.` or a letter that is not ASCII, becomes 1 `_`, and a `_` at the start or at the end is dropped. A capital letter becomes lower case. The title of an element is the name as written. The tests run the draft of each such name with LikeC4 1.62.0.
+
+### The root service
+
+A service whose build context is the root of the repository (`build: .`, `build: ./`, or `build:` with `context: .` or `context: ./`) is a container with no `paths`. Its title is the name of the service, and the comment `// build context: the root of the repository` is above it. A service that has a root build and an `image` is a root service too. The `depends_on` of a root service, and the `depends_on` of another service on it, stay in the draft as comments for the relations. Another form of the root, such as `././`, is not read.
+
+### The name of the system
+
+The element of the kind `system` has the name of the repository for its id and its title. The name is the last segment of the URL of the remote `origin` in the git configuration, with no last `/` and no `.git`. A URL in the form `host:path/name.git` gives `name`, and so does `https://user:token@host/owner/name.git`. The command prints the name and no other part of the URL. It does not use the network. If the repository has no remote `origin`, or the URL gives no name, the name is the name of the folder of the main checkout. This is the parent of the common git folder when that folder is named `.git`, so a worktree has the name of its main checkout and not the name of its own folder. Else the name is the name of the folder of the root. The id follows the rules of the table above.
 
 ### The comments for the relations
 
