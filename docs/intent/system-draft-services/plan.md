@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A better draft of the system model: plan
 
