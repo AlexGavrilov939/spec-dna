@@ -78,7 +78,8 @@ The check of section 2 found that LikeC4 reads more than the sources that the st
 
 - The item "the files of the model" is each file below the folder of the model, not only a source. The files of the commit and the files on the disk, also a file that git ignores, must be equal.
 - A symbolic link or a submodule below the folder makes the item differ.
-- A configuration file of LikeC4 (a file whose name starts with `likec4.config` or `.likec4`) makes the item differ if it is a script, because a script can import a file outside the folder. It also makes the item differ if its text has `include`, `extends` or a backslash, because LikeC4 can then read a file outside the folder.
-- The executable bit of the script is part of the item of the script.
+- A configuration file of LikeC4 (a file whose name starts with `likec4.config` or `.likec4`) makes the item differ if it is a script, because a script can import a file outside the folder. It also makes the item differ unless its name ends in `.json` or is `.likec4rc`, and it is valid JSON with only these keys at the top level: `$schema`, `name`, `title`, `contactPerson`, `exclude` and `implicitViews`. Another key, such as `include` or `extends`, lets LikeC4 read a file outside the folder, and a key that is not known can do the same. A file with a backslash in its path below the folder makes the item differ, because LikeC4 takes the name of a file after the last `/` or `\`.
+- The item of the export also differs if the export has the text `file://`. LikeC4 writes an absolute path of the folder there, for a local icon or for a link that leaves the folder, so the whole check can fail in another folder.
+- The executable bit of the script (the bit of the owner, as git reads it) is part of the item of the script.
 
 The stamp and SD651 still hash only the sources, as in 0.12.1. A file outside the folder that LikeC4 reads in another way is not compared. This is a limit.
