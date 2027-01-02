@@ -4,6 +4,10 @@ This file lists the changes of each version. The format is [Keep a Changelog 1.1
 
 ## [Unreleased]
 
+- Changed: `spec-dna system build` gives each relation of the export an id that depends only on the model: the letter `r` and 16 hexadecimal digits of a hash of the relation. A build of the same sources in another folder, a worktree or a clone with another name now gives the same export and the same stamp. The command replaces the ids in the keys and the field `id` of the relations, and in the lists `relations` of the edges of the views, for the model and for the deployment. If an id is also in another place, it writes the export of LikeC4 as it is and warns ([ADR 0065](docs/adr/0065-a-stable-export-and-a-cheap-check.md)).
+- Changed: an export of 0.12.1 stays fresh for `check` and `system build --check`, which do not read the ids. The next `system build` rewrites its ids.
+- Added: `spec-dna upgrade` prints 1 line on the standard error when `[system] tracked` is `true` and the committed export has a relation id of the old form. It changes no file.
+
 ## [0.12.1] - 2027-01-01
 
 0.12.1 makes the system model of 0.12.0 easier to use in a real project ([ADR 0064](docs/adr/0064-the-system-model-in-a-real-project.md)): git can track the export, LikeC4 can run from a container or another program, `adopt --system` prints a first draft, and SD653 reports fewer false findings. `check` on a tree with no table `[system]` gives the same output as in 0.12.0. [Full notes](docs/releases/0.12.1.md).
