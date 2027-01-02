@@ -699,14 +699,13 @@ fn rule_7_the_json_object_has_the_keys_in_order() {
 }
 
 #[test]
-fn rule_7_the_option_check_takes_no_other_option_than_json() {
+fn rule_7_the_option_check_takes_no_other_option_than_json_and_base() {
     let t = tree(TABLE);
     assert_eq!(t.build().0, 0);
     let before = tree_bytes(&t.repo.dir);
     let logged = t.log().len();
     for args in [
         &["system", "build", "--check", "--all"][..],
-        &["system", "build", "--check", "--base", "main"],
         &["system", "build", "--check", "--dry-run"],
         &["system", "build", "--check", "extra"],
         &["system", "--check"],

@@ -2,7 +2,7 @@
 //! its JSON export and writes the stamp next to the export. The checks SD651 to
 //! SD655 and `read_model` read the export and the stamp.
 
-use crate::config::{Config, System};
+use crate::config::{self, Config, System};
 use crate::glob;
 use crate::hash;
 use crate::json::{self, Value};
@@ -795,12 +795,184 @@ pub struct Checked {
     pub elements: Option<usize>,
     pub relations: Option<usize>,
     pub difference: Option<String>,
+    /// The rev of `--base`, as the user gave it. `None`: no `--base`.
+    pub base: Option<String>,
+    /// True if the items are equal to those of `base`, so LikeC4 did not start.
+    pub skipped: bool,
+}
+
+/// Every file below the folder `rel` on the disk, also a file that git ignores,
+/// as paths from the root and bytes. `None`: a link, a file of another kind or
+/// a read that failed. The walk follows no link.
+fn disk_files(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> Option<()> {
+    for entry in std::fs::read_dir(root.join(rel)).ok()? {
+        let path = format!("{rel}/{}", entry.ok()?.file_name().to_string_lossy());
+        let kind = std::fs::symlink_metadata(root.join(&path))
+            .ok()?
+            .file_type();
+        if kind.is_dir() {
+            disk_files(root, &path, out)?;
+        } else if kind.is_file() {
+            out.push((path.clone(), std::fs::read(root.join(&path)).ok()?));
+        } else {
+            return None;
+        }
+    }
+    Some(())
+}
+
+/// The keys of a LikeC4 configuration that make LikeC4 read no file outside
+/// the model folder.
+const SAFE_KEYS: [&str; 6] = [
+    "$schema",
+    "name",
+    "title",
+    "contactPerson",
+    "exclude",
+    "implicitViews",
+];
+
+/// True for a configuration file of LikeC4 that the skip cannot trust. A
+/// configuration file has a name that starts with `likec4.config` or `.likec4`
+/// (lower case). It is safe only if its name is JSON-like (`.json` or
+/// `.likec4rc`), its text is valid JSON, and its top level is an object whose
+/// keys are all in `SAFE_KEYS`. Any other file, such as a script, a file with
+/// comments or a file with another key, can make LikeC4 read a file outside the
+/// folder, so it counts.
+fn needs_run(path: &str, bytes: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    if !(name.starts_with("likec4.config") || name.starts_with(".likec4")) {
+        return false;
+    }
+    if name != ".likec4rc" && !name.ends_with(".json") {
+        return true;
+    }
+    let parsed = std::str::from_utf8(bytes)
+        .map_err(|_| ())
+        .and_then(|t| json::parse(t).map_err(|_| ()));
+    match parsed {
+        Ok(Value::Obj(fields)) => fields.iter().any(|(k, _)| !SAFE_KEYS.contains(&k.as_str())),
+        _ => true,
+    }
+}
+
+/// True if the owner can execute the file (unix). Git records only this bit.
+fn is_exec(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// The path of the script of `[system] command` for a read at a commit: the
+/// value with no leading `./`. `None`: a path that a commit cannot hold.
+fn script_at_base(command: &str) -> Option<String> {
+    let mut path = command;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+    }
+    let bad = path.starts_with('/')
+        || path
+            .split('/')
+            .any(|s| s == ".." || s.is_empty() || s == ".");
+    (!bad).then(|| path.to_string())
+}
+
+/// The first of the 5 items that differs from the commit `commit`, in the order
+/// of rule 3 of the change `system-check-base`, or `None` if all are equal. The
+/// error is a failure of git: a reader treats it as a difference.
+fn base_difference(
+    repo: &Repo,
+    config: &Config,
+    commit: &str,
+    export: &[u8],
+) -> Result<Option<&'static str>, String> {
+    let sys = config.system.clone().unwrap_or_default();
+    let stamp_rel = format!("{}.stamp", sys.export);
+    let script = sys.command.as_deref().filter(|c| c.contains('/'));
+    let script_base = script.and_then(script_at_base);
+    // The files of the model in the commit, and the mode of the script.
+    let mut paths = vec![sys.model.clone()];
+    paths.extend(script_base.clone());
+    let (prefix, mut files, mut linked, mut exec) =
+        (format!("{}/", sys.model), vec![], false, None);
+    for (mode, path, oid, submodule) in repo.git.ls_tree_modes(commit, &paths)? {
+        let plain = !submodule && (mode == "100644" || mode == "100755");
+        if script_base.as_deref() == Some(path.as_str()) {
+            exec = plain.then_some(mode == "100755");
+        }
+        if path.starts_with(&prefix) {
+            linked |= !plain;
+            files.push((path, oid));
+        }
+    }
+    files.sort();
+    let mut now_files = Vec::new();
+    let walked = disk_files(&repo.root, &sys.model, &mut now_files).is_some();
+    now_files.sort();
+    // The paths come first: a difference there needs no read of the blobs.
+    let same_paths =
+        files.len() == now_files.len() && files.iter().zip(&now_files).all(|(a, b)| a.0 == b.0);
+    // LikeC4 takes a name after the last `/` or `\`, so such a path hides a configuration.
+    let slashed =
+        files.iter().any(|f| f.0.contains('\\')) || now_files.iter().any(|f| f.0.contains('\\'));
+    if linked || slashed || !walked || !same_paths || now_files.iter().any(|(p, b)| needs_run(p, b))
+    {
+        return Ok(Some("a file of the model"));
+    }
+    let at = |path: &str| (commit.to_string(), path.to_string());
+    let mut specs = vec![at(&sys.export), at(&stamp_rel), at(config::FILE_NAME)];
+    specs.extend(script_base.iter().map(|p| at(p)));
+    let got = repo.git.read_at(&specs)?;
+    // The blobs are read by id: a read by path looks the path up in a large folder again and again.
+    let ids: Vec<String> = files.iter().map(|f| f.1.clone()).collect();
+    let blobs = repo.git.read_blobs(&ids)?;
+    for ((path, oid), (_, now)) in files.iter().zip(&now_files) {
+        let Some(then) = blobs.get(oid) else {
+            return Err(format!("cannot read `{path}` at `{commit}`"));
+        };
+        if then != now || needs_run(path, then) {
+            return Ok(Some("a file of the model"));
+        }
+    }
+    // The export of LikeC4 has the absolute path of the folder in a `file://` text.
+    if got[0].as_deref() != Some(export) || export.windows(7).any(|w| w == b"file://") {
+        return Ok(Some("the export"));
+    }
+    let now = read_file(&repo.root, &stamp_rel).ok().flatten();
+    if now.is_none() || got[1] != now {
+        return Ok(Some("the stamp"));
+    }
+    let then = got[2]
+        .as_ref()
+        .map(|b| String::from_utf8_lossy(b).into_owned());
+    let same_table = then
+        .and_then(|t| Config::parse(&t).ok())
+        .is_some_and(|c| c.system == config.system);
+    if !same_table {
+        return Ok(Some("the table `[system]`"));
+    }
+    if let Some(command) = script {
+        let now = read_file(&repo.root, command).ok().flatten();
+        let mode = Some(is_exec(&repo.root.join(command)));
+        if now.is_none() || script_base.is_none() || got.get(3) != Some(&now) || exec != mode {
+            return Ok(Some("the script"));
+        }
+    }
+    Ok(None)
 }
 
 /// Does the steps of `system build --check` (rules 5 and 6 of the change
 /// `system-tracked`). It changes no file of the tree: its one temporary file
-/// is removed at each end.
-pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
+/// is removed at each end. With `base`, it skips LikeC4 if the 5 items equal
+/// those of that commit (the change `system-check-base`).
+pub fn check(repo: &Repo, config: &Config, base: Option<&str>) -> Result<Checked, Fatal> {
     let sys = config.system.clone().unwrap_or_default();
     let version = pinned_version(&sys, "system build --check")?;
     let mut out = Checked {
@@ -809,6 +981,8 @@ pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
         elements: None,
         relations: None,
         difference: None,
+        base: base.map(str::to_string),
+        skipped: false,
     };
     let (loaded, old) = load_with_bytes(repo, config).map_err(Fatal::Io)?;
     match loaded {
@@ -828,6 +1002,22 @@ pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
     let stamp_rel = format!("{}.stamp", sys.export);
     let paths = [sys.export.as_str(), stamp_rel.as_str(), sys.model.as_str()];
     crate::mv::refuse_links(repo, "system build --check", paths)?;
+    if let Some(rev) = base {
+        let why = match repo.git.commit(rev) {
+            None => Some(format!("spec-dna cannot resolve `{rev}` to a commit")),
+            Some(commit) => match base_difference(repo, config, &commit, &old) {
+                Ok(None) => None,
+                Ok(Some(item)) => Some(format!("{item} differs from `{rev}`")),
+                Err(e) => Some(format!("git cannot read `{rev}`: {e}")),
+            },
+        };
+        out.skipped = why.is_none();
+        if let Some(why) = why {
+            eprintln!("spec-dna: note: system build --check: {why}; it runs LikeC4");
+        } else {
+            return Ok(out);
+        }
+    }
     let full = repo.root.join(&sys.export);
     let dir = full.parent().unwrap_or(&repo.root);
     // A folder that is not writable stops the command before LikeC4 starts.

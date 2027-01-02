@@ -1,0 +1,132 @@
+format = 2
+change = "system-check-base"
+scope = ["CHANGELOG.md", "docs/adr/0065-a-stable-export-and-a-cheap-check.md", "docs/commands.md", "docs/guides/system-model.md"]
+paths = ["src/git.rs", "src/main.rs", "src/system.rs", "tests/system_check_base.rs", "tests/system_tracked.rs"]
+tree = "0654cf7f2ceb6f2c"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "db774cf6ec5d25d5"
+session = "375bdae1-eec1-4902-9206-3c8c8a6301f3"
+agent = "acceptor"
+model = "claude-opus-5-6"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: cargo test --test system_check_base with the real LikeC4 1.62.0 in SPEC_DNA_TEST_LIKEC4: 37 passed. system_tracked: 19 passed. reference: 3 passed."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: the 20 trees of proof0122, 6 commands each, 0.12.1 against this build (stdout, stderr, exit code): 110 equal, 10 differ. Each of the 10 is the 1 new note of upgrade --dry-run on a tree with the table [system]."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof: real LikeC4, hand edit of the title of an element. With the old stamp: exit 1 at the first step. With a stamp that matches: the note, the whole check and exit 1, also with --json (skipped false, base HEAD)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "The blockers of passes 1 and 2, real LikeC4, 8 config names (likec4.config.json, .likec4rc, .likec4.config.json, 2 with upper case, .jsonc, .json5, .mjs) with include, extends or exclude, and an edit of the outside file: no wrong skip. Only a JSON config with safe keys skips, and the whole check exits 0 there. A config with include in a nested folder runs LikeC4."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Read of the code of LikeC4 1.62.0 (config names, loadConfig, scan of files, description files, icons, links, app config). validate and export json do not load likec4.app.config.*. A broken app config and bad likec4.config.json files outside the model folder, a .env and a package.json with devEngines did not change the whole check (run with the program in SPEC_DNA_LIKEC4)."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Real LikeC4, descriptionFile that leaves the folder: a sibling with the same name prefix (docs/system-x), a path through ? or #, a percent escape, a backslash, an absolute path and a file:// URL: LikeC4 refuses each, so no outside file enters an export this way."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Real LikeC4, the built tree copied to another folder, with 14 forms of link and icon that LikeC4 accepts. Each one that makes the whole check fail there has file:// in the export, and the command runs LikeC4. The others skip, and the whole check exits 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A link that names the checkout folder itself (../../../links/docs/system/sub/d.md in a checkout named links), copied to a folder with another name: the whole check exits 1 and --base HEAD skips. The same for a checkout folder with the name `a (1)` and a config with exclude, and for a checkout below node_modules. See the first finding."
+outcome = "broke"
+
+[[attempt]]
+acceptor = 1
+text = "Odd model folder: fifo, socket, link, link to itself, backslash in a name, nested git repository, an ignored .DS_Store, an untracked file and an edit under assume-unchanged each run the whole check. An unreadable source gives exit 4 in both. Empty folders with the names of a config or a source skip, and the whole check exits 0."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Size: 20,000 files, 60 nested folders and a file of 300 MB together: a skip takes 2.0 s, and 1 edit of a file is found. No crash and no hang."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Script and table: owner bit off (exit 4, as the whole check), edited script, ignore, command and 5 other spellings of the path each run the whole check; ./tools/lc.sh and mode 700 skip. Another pin or no stamp exits 1, no pin exits 3."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Odd revs: empty, ^HEAD, --not, --all, a space before or after HEAD, a line feed, :0:spec-dna.toml, HEAD: and @{-1} each give the note and the whole check. HEAD^{}, HEAD~0 and origin/main in a clone skip. --base with no value exits 2."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "A skip writes no file: the hash of each file of the tree and of .git is equal before and after, and it works with a read-only export folder. system build --base HEAD exits 2. It works from a subfolder and in a linked worktree."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Without --base, 0.12.1 against this build on a tree with a tracked export: system build --check, the same with --json, check, check --json, status and 2 usage errors are equal. Only the usage text of --check --all and the help text differ."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Script replaced on the disk by a fifo of the same name: system build --check exits 4 in 0.12.1, and --check --base HEAD waits with no end (stopped after 8 s)."
+outcome = "broke"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 945
+text = "A limit, no blocker: the result of LikeC4 can depend on the checkout folder with no file:// in the export. Seen with a link that goes out of the repository and back in by the name of the checkout folder, with the folder name `a (1)` and a config with exclude, and with a checkout below node_modules. The skip then exits 0 where the whole check exits 1. All 5 items equal the base, so no edit of a pull request passes the gate this way. The docs name only file:// as the case of another folder."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 962
+text = "read_file opens the script with no look at its kind. A script that is a fifo on the disk makes --base wait with no end. --check without --base, as in 0.12.1, exits 4. git cannot hold a fifo, so this needs a fifo made by hand. A check that the path is a plain file would close it."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+line = 962
+text = "A script that is a link on the disk, or that is below a linked folder, skips if its bytes and its owner bit equal the plain file of the commit. The whole check runs the same bytes, so no false export was seen. Only what the script finds next to itself can differ, and the docs say that the program it starts is not compared."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/system-check-base/spec.md"
+line = 20
+text = "text: rule 6 says that the whole check runs and fails with exit code 1, and `An edit of a source, of [system] or of the script does the same`. A run shows another result: an edit of ignore or an added comment in the script runs the whole check and exits 0, and an edit of a source stops at the first step with no run. docs/commands.md says it correctly."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "CHANGELOG.md"
+line = 9
+text = "text: `A script, a .jsonc file, a comment, and any other key run LikeC4, because LikeC4 can then read a file outside the folder` is not true for a .jsonc file. LikeC4 1.62.0 does not read likec4.config.jsonc: with include in it, an edit of the outside file left the whole check at exit 0. The behaviour that the line describes is correct."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/git.rs"
+line = 672
+text = "spec-dna check --base origin/master gives 0 errors and 5 warnings. SD910: src/git.rs was not in Files of the plan at the approval commit 764a3251. SD924: the task t2 lists 4 paths. SD605, SD701 and SD703 are about the amendment and the size of ADR 0065."

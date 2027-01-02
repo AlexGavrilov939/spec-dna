@@ -486,7 +486,7 @@ Two warnings go to stderr. They do not stop the command, and the stamp is writte
 
 ```text
 spec-dna system build [--json]
-spec-dna system build --check [--json]
+spec-dna system build --check [--base <rev>] [--json]
 ```
 
 `system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`. With `[system] tracked = true`, CI can run `spec-dna system build --check` instead.
@@ -585,7 +585,49 @@ spec-dna: system build --check: the element `shop.db` has another value of the f
 
 With `--json`, the command prints 1 object on the standard output, and a difference also prints its line on the standard error. The keys are `ok`, `export`, `likec4`, `elements`, `relations` and `difference`. `elements` and `relations` are the counts of the export on the disk. They are `null` if step 2 stops the command. `difference` is a string, or `null` if `ok` is `true`. A stop of step 1 or step 3 (exit code 3, 4, or 1 for a failed run of LikeC4) prints no object. The exit codes are the codes of the command without `--json`.
 
-`--check` takes no other option than `--json` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` starts the same program as `system build`, and so it needs Node when the program is `npx`. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
+`--check` takes no other option than `--json` and `--base` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` starts the same program as `system build`, and so it needs Node when the program is `npx`. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
+
+### system build --check --base
+
+`system build --check --base <rev>` skips the run of LikeC4 when 5 items of the working tree are equal to those of the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). The command compares files. It does not read the model, and it cannot see a change of a file outside the model folder that LikeC4 reads in another way than the rules below name. `<rev>` is a name that spec-dna resolves to a commit as `<rev>^{commit}`, such as `origin/main` or a commit id. A form that this does not resolve, such as `:/text`, is refused: the command runs the whole check. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
+
+The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit. It compares content, not `git diff`, so a file that git ignores counts:
+
+1. The files of the model: each file below the folder `[system] model`, as a path and bytes. The commit has its tracked files. The working tree has each file on the disk, also a file that git ignores, because LikeC4 reads it. Any file counts, not only the sources that the stamp hashes: LikeC4 also reads, for example, `.likec4rc` and a file of another extension. The command follows no link. The item also differs if a symbolic link or a submodule is below the folder, in the commit or on the disk, because LikeC4 can then read a file outside the folder, and the command cannot see that file. It also differs if the folder has a configuration file of LikeC4 that is not safe, in the commit or on the disk. A configuration file is a file whose name starts with `likec4.config` or with `.likec4` (upper and lower case are the same). It is safe only if all of these are true: its name ends with `.json` or is `.likec4rc` (so a script such as `likec4.config.mjs`, and a `.jsonc` file, are not safe); its text is valid JSON (so a file with a comment, or with JSON5, is not safe); and its top level is an object whose keys are all in this list: `$schema`, `name`, `title`, `contactPerson`, `exclude` and `implicitViews`. A key that JSON writes with an escape counts as the name that it decodes to. Any other key, such as `include` or `extends`, makes the file not safe, because it can make LikeC4 read a file outside the folder, and a key that is not known may do the same. A script can import a module outside the folder. If LikeC4 cannot load an extended file, it drops the whole configuration, and a key such as `exclude` no longer applies. The command cannot see these files. The item also differs if a path below the folder has a backslash, because LikeC4 takes the name of a file after the last `/` or `\`, so the command cannot tell if the name is a configuration file.
+2. The bytes of the export. The item also differs if the export has the text `file://`: LikeC4 writes the absolute path of the folder there (for a local icon or a link), and the whole check can fail in another folder.
+3. The bytes of the stamp.
+4. The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree.
+5. The bytes of the script that `[system] command` names, and its executable bit (the owner bit, as git records it), if the value has a `/`. A value with no `/` is a name on the search path, and it has no item.
+
+A file that is absent in the commit or in the working tree differs. A path of the script that a commit cannot hold (an absolute path, or a path with `..`) always differs, so it never skips. An export that git ignores, with `tracked = false`, is absent in the commit, so it never skips.
+
+If the 5 items are equal, the command does not start LikeC4, writes no file and exits with 0. It prints 1 line on the standard output:
+
+```text
+.spec-dna/system.json: skipped LikeC4 1.62.0: the files of the model, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
+```
+
+If 1 item differs, or spec-dna cannot resolve `<rev>` to a commit, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that names the first item that differs, in the order above:
+
+```text
+spec-dna: note: system build --check: the export differs from `origin/main`; it runs LikeC4
+```
+
+The result, the output and the exit codes are then those of the whole check. A hand edit of the export without a new stamp fails at the first step with exit code 1, and LikeC4 does not start. A hand edit with a new stamp that matches the edited export differs from the export of the commit, so the whole check runs and fails with exit code 1. An edit of a source makes the export stale, so the command stops with exit code 1 at the first step, as without `--base`. An edit of another file below the model folder, of `[system]` or of the script runs the whole check: it exits with 0 if the export is true, and with 1 if not. A model folder that has a configuration file that is not safe always runs LikeC4. An edit of a file outside the model folder, and outside the other 4 items, does not run LikeC4, if the folder has no link, no submodule and no configuration that is not safe. The command cannot see a file that LikeC4 reads in another way.
+
+With `--json`, the object has the 6 keys of `--check` and 2 more: `skipped` (`true` if the command skipped LikeC4) and `base` (`<rev>` as given). With `--base`, each object has these 2 keys, also the object of a stop by step 2. Without `--base`, the output has no such keys.
+
+What the skip assumes: the commit `<rev>` itself passed `system build --check`. The command does not prove this. What it does not compare: the program that the script starts, the version of Node, the variable `SPEC_DNA_LIKEC4`, the variable `NODE_OPTIONS`, and a `devEngines` key of a `package.json` above the model folder. A change of one of these does not run LikeC4. Use `--base` for the check of a pull request against its target branch, and run the whole check on the target branch.
+
+These limits keep the skip safe, and they can stop it when nothing changed:
+
+- With `core.autocrlf=true`, the files on the disk differ from the files of the commit, so an unchanged checkout never skips.
+- A script, or a source, that is a link in the commit never skips.
+- An export that has the text `file://` never skips.
+- A file below the model folder that git ignores, or junk there such as `.DS_Store`, stops the skip.
+- A configuration script in the model folder, such as `likec4.config.mjs`, stops the skip.
+
+One run on one machine, with LikeC4 1.62.0 and the release build, on the repository of spec-dna (a model folder of 1 file): 5 runs of a skip took 40 to 49 ms, and 5 runs of the whole check took 939 to 965 ms. The skip walks the model folder and runs a few git commands, so its time grows with the files below the folder. The time of the whole check depends on the model and on LikeC4.
 
 ## context
 
@@ -3728,7 +3770,7 @@ import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
 evidence stamp [--json]
-system build [--json] [--check]
+system build [--json] [--check] [--base <rev>]
 context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
 context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 show <id>[#<anchor>] [--reports]

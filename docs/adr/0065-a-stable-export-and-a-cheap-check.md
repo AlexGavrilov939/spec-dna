@@ -67,3 +67,19 @@ The skip assumes that `<rev>` itself passed the whole check. The docs say so. A 
 - Limit: the skip is as safe as the check of the base. A base that never passed the check makes the skip false.
 - Limit: LikeC4 1.62.0 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model. It gives a view with no name an id that depends on the folder. It puts a key of only digits first in an object. Such an export still depends on the folder, as in 0.12.1, and so does the id of a relation that has such a link.
 - Limit: the ids are stable for 1 version of LikeC4. Another version can put a relation id in another place of the export. The build warns then, and it writes the export of LikeC4.
+
+## Amendments
+
+### 2027-01-02: the files of the model
+
+Status: accepted under the owner's word of 2027-01-02.
+
+The check of section 2 found that LikeC4 reads more than the sources that the stamp hashes. It also reads the files of its configuration (such as `.likec4rc` and `likec4.config.mjs`), any other file below the folder of the model, and the files that a configuration names with `include` or `extends`. An edit of one of them gave a skip that the whole check would fail. This rule applies in place of "the sources of the model" in section 2:
+
+- The item "the files of the model" is each file below the folder of the model, not only a source. The files of the commit and the files on the disk, also a file that git ignores, must be equal.
+- A symbolic link or a submodule below the folder makes the item differ.
+- A configuration file of LikeC4 (a file whose name starts with `likec4.config` or `.likec4`) makes the item differ if it is a script, because a script can import a file outside the folder. It also makes the item differ unless its name ends in `.json` or is `.likec4rc`, and it is valid JSON with only these keys at the top level: `$schema`, `name`, `title`, `contactPerson`, `exclude` and `implicitViews`. Another key, such as `include` or `extends`, lets LikeC4 read a file outside the folder, and a key that is not known can do the same. A file with a backslash in its path below the folder makes the item differ, because LikeC4 takes the name of a file after the last `/` or `\`.
+- The item of the export also differs if the export has the text `file://`. LikeC4 writes an absolute path of the folder there, for a local icon or for a link that leaves the folder, so the whole check can fail in another folder.
+- The executable bit of the script (the bit of the owner, as git reads it) is part of the item of the script.
+
+The stamp and SD651 still hash only the sources, as in 0.12.1. A file outside the folder that LikeC4 reads in another way is not compared. This is a limit.
