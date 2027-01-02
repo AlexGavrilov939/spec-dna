@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A stable export of the system model: spec
 
@@ -11,7 +11,7 @@ Rule 1 (the ids): `system build` gives each relation of the export an id that de
 
 Rule 2 (the places): the build replaces the id in 4 places and nowhere else: the key of each relation in the object `relations` and in the object `relations` of `deployments`, the field `id` of each of these relations, and each entry of the list `relations` of each edge of each view. The order of all keys and all lists, and all other bytes, stay as LikeC4 wrote them. The stamp is the stamp of the bytes that the build writes.
 
-Rule 3 (the same bytes): for a model with no local icon and no relative link that leaves the folder of the model (LikeC4 writes an absolute path for these), a build of the same sources gives the same export and the same stamp in each of these places: a folder that is deeper, a folder with a space in its name, a folder with another name, a symbolic link to the tree, and a git worktree of the repository. This holds for the model of the tests, which has relations with the same text, a dynamic view and a view that is in a folder.
+Rule 3 (the same bytes): for a model with no local icon, no relative link that leaves the folder of the model and no view with no name, and no id of LikeC4 that has only digits (LikeC4 writes an absolute path, an id that depends on the folder, or another order for these), a build of the same sources gives the same export and the same stamp in each of these places: a folder that is deeper, a folder with a space in its name, a folder with another name, a symbolic link to the tree, and a git worktree of the repository. This holds for the model of the tests, which has relations with the same text, a dynamic view and a view that is in a folder.
 
 Rule 4 (no other place): if the id of a relation is also a key or a value in another place of the export, or if the field `id` of a relation differs from its key, or if a relation is not an object, the build writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. The export is then as in 0.12.1.
 

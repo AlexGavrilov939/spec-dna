@@ -17,7 +17,7 @@ Status: accepted under the owner's word of 2027-01-02.
 Runs of LikeC4 1.62.0 gave these facts about the export:
 
 - The same sources in 3 folders give 3 exports that differ only in the ids of the relations: the keys of the objects `relations` and `deployments.relations`, the field `id` of each relation and the lists `relations` of the edges of each view. The ids of the edges, the nodes and the views are the same.
-- The order of the relations in the object is the order of the sources. It is the same in each folder.
+- The order of the relations in the object is the order of the sources, except that a key of only digits comes first. So the order can differ between folders.
 
 ## Decision Outcome
 
@@ -29,7 +29,7 @@ Decision: 3 changes answer the 3 problems, in this order. Each change is merged 
 
 If an id of a relation is also in another place of the export, the build cannot know what that place means. It then writes the export of LikeC4 as it is and prints 1 warning on the standard error. This is the behaviour of 0.12.1.
 
-A build in any folder of the same sources gives the same export and the same stamp, unless the model has a local icon or a relative link that leaves the folder of the model: LikeC4 writes an absolute path for these. An export of 0.12.1 that is in git stays valid: `check` and `system build --check` do not read the ids. The next `system build` rewrites it. `upgrade` says this in 1 line when the committed export has an id of another form.
+A build in any folder of the same sources gives the same export and the same stamp, unless the model has a local icon, a relative link that leaves the folder of the model or a view with no name, or an id of LikeC4 has only digits: LikeC4 writes an absolute path for the icon and the link, an id that depends on the folder for the view, and another order of the relations for the id. An export of 0.12.1 that is in git stays valid: `check` and `system build --check` do not read the ids. The next `system build` rewrites it. `upgrade` says this in 1 line when the committed export has an id of another form.
 
 ### 2. A cheap check before a merge
 
@@ -65,5 +65,5 @@ The skip assumes that `<rev>` itself passed the whole check. The docs say so. A 
 - Good: a pull request that changes no source of the model gets the check in a few milliseconds, with no Node.
 - Bad: the first build after the upgrade rewrites the ids of an export of 0.12.1. The diff has that one change.
 - Limit: the skip is as safe as the check of the base. A base that never passed the check makes the skip false.
-- Limit: LikeC4 1.62.0 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model. Such an export still depends on the folder, and so does the id of a relation that has such a link.
+- Limit: LikeC4 1.62.0 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model. It gives a view with no name an id that depends on the folder. It puts a key of only digits first in an object. Such an export still depends on the folder, as in 0.12.1, and so does the id of a relation that has such a link.
 - Limit: the ids are stable for 1 version of LikeC4. Another version can put a relation id in another place of the export. The build warns then, and it writes the export of LikeC4.

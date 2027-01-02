@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A stable export of the system model: plan
 
@@ -12,6 +12,8 @@ status: approved
 - `docs/guides/upgrade.md` The line of `upgrade`.
 - `CHANGELOG.md` The lines of the change.
 - `tests/system_stable_export.rs` The tests of the rules (a new file).
+- `tests/system_tracked.rs` The test of rule 8 of the change `system-tracked`: the 2 exports are now equal.
+- `tests/system_checks.rs` The test of rule 4 of SD651: it links to a copy of the written export.
 - `docs/adr/0065-a-stable-export-and-a-cheap-check.md` The decision, accepted before this change.
 
 ## Order
