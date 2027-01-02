@@ -7,6 +7,7 @@ use crate::glob;
 use crate::repo::{Fatal, Repo};
 use crate::system::{self, Export, Matcher, Model};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// The extensions of a code file (rule 7 of the change `system-checks`).
 const CODE_EXTENSIONS: &[&str] = &[
@@ -100,6 +101,35 @@ impl Pass {
     }
 }
 
+/// The path of the script of `[system] command`. A value with no `/` names no file.
+fn script_path(value: &str, root: &Path) -> Option<String> {
+    if !value.contains('/') {
+        return None;
+    }
+    let abs = Path::new(value)
+        .canonicalize()
+        .unwrap_or_else(|_| value.into());
+    let inside = |r: &Path| abs.strip_prefix(r).ok().map(Path::to_owned);
+    let rel = if value.starts_with('/') {
+        let real = root.canonicalize().ok();
+        let rest = inside(root).or_else(|| real.as_deref().and_then(inside))?;
+        rest.to_string_lossy().into_owned()
+    } else {
+        value.to_string()
+    };
+    let mut parts = Vec::new();
+    for part in rel.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            p => parts.push(p),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// SD653 to SD655, for a fresh export.
 fn owner_findings(
     repo: &Repo,
@@ -112,6 +142,10 @@ fn owner_findings(
     }
     let files = repo.git.ls_files().map_err(Fatal::Io)?;
     let m = model.matcher();
+    let script = sys
+        .command
+        .as_deref()
+        .and_then(|c| script_path(c, &repo.root));
     let mut pass = Pass {
         matched: vec![false; m.ids.len()],
         ..Pass::default()
@@ -123,8 +157,11 @@ fn owner_findings(
         let owners = m.owners(path);
         pass.note_owners(&m, &owners, path);
         // `init` writes code files (such as `check.sh`) into the folder of the evals.
-        let ignored =
-            || config.in_evals_dir(path) || sys.ignore.iter().any(|g| glob::matches_scope(g, path));
+        let ignored = || {
+            config.in_evals_dir(path)
+                || script.as_deref() == Some(path.as_str())
+                || sys.ignore.iter().any(|g| glob::matches_scope(g, path))
+        };
         if owners.is_empty() && is_code_file(path) && !ignored() {
             pass.note_unowned(path);
         }

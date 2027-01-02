@@ -3453,11 +3453,11 @@ spec-dna adopt --system [--write] [--json]
 
 ### The candidates
 
-A candidate is a directory below the root that holds one of these files: `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `composer.json`, `Gemfile` or `Dockerfile`. A directory that a service of a compose file names as its build context is a candidate too. A service that has an `image` and no build is a candidate with no directory. The command reads the compose files `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` of the root only.
+A candidate is a directory below the root that holds one of these files: `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `pom.xml`, `build.gradle`, `build.gradle.kts`, `composer.json`, `Gemfile` or `Dockerfile`. A directory that a service of a compose file names as its build context is a candidate too. A service that has an `image` and no build is a candidate with no directory. A service whose build context is the root of the repository is a candidate with no directory too ([the root service](#the-root-service)). The command reads the compose files `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml` of the root only.
 
 These are no candidate:
 
-- The root. A manifest or a `Dockerfile` in the root gives no candidate.
+- The root as a directory. A manifest or a `Dockerfile` in the root gives no candidate, and no container has the `paths` of the root. A service with the root as its build context is the exception: it is a container with no `paths`.
 - A directory below another candidate. The draft lists it in a comment, and the element of the outer directory owns it.
 - A directory with a quote, a backslash, a glob character (`*`, `?`, `[`, `]`, `{`, `}` or `!`) or a control character in its path.
 - A build context that the command does not read, and a build context with no file in the tree.
@@ -3466,11 +3466,22 @@ These are no candidate:
 
 The reader takes lines, not YAML. It reads the key `services` of the top level, and for each service these forms:
 
-- `build: <dir>`, and `build:` with `context: <dir>` below it. A leading `./` and a last `/` do not count.
+- `build: <dir>`, and `build:` with `context: <dir>` below it. A leading `./` and a last `/` do not count. A value of `.` or `./` is the root ([the root service](#the-root-service)).
 - `image: <name>`.
 - `depends_on:` as a list (`- name`), as a map (`name:` with other keys below it), or as a flow list (`[a, b]`).
+- The merge key `<<` ([the merge key](#the-merge-key)).
 
-A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, an anchor, an alias, an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with a merge key (`<<`) or with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context of `.` or one that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+A form that the reader does not take gives no candidate and no comment. These forms are not read: a service in a flow map, a service line that has a value other than an anchor (such as a scalar), an alias as the value of a key (such as `image: *img`), an `image:` with no value, with `null` or with `~`, and a build context with `$`, `:` or `*` in it. A service with `extends` gives no candidate and no comment, because it can get a build or an image that the reader does not see. A build context that leaves the repository gives no candidate. A service whose build is not read gives no candidate, also if it has an image.
+
+#### The merge key
+
+A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`<<: [*a, *b]`) or a block list of aliases (`- *a` below `<<:`). An alias names an anchor of the same file, that is a line `key: &name` with a block mapping below it (a name is any text after `&` or `*` up to a space, a comma or one of `[]{}`), such as `x-base: &base` at the top level or `web: &web` in a service. The anchor must come before the alias in the file. The service takes the keys `build`, `image` and `depends_on` of each mapping as defaults:
+
+- A key of the service wins over the same key of a mapping. The keys are not joined: a `depends_on` of the service replaces the list of the mapping.
+- For a list of aliases, the first alias wins over the next ones.
+- A mapping can have a merge key too. The reader follows at most 4 anchors in a chain. A key of the mapping wins over a key that it merges.
+
+The work for 1 service is bounded: the reader counts each line of an anchor mapping that it reads (a mapping that it meets again counts again), and a service that needs more than 10000 lines gives nothing. A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
 
 ### The draft
 
@@ -3478,7 +3489,7 @@ The draft is the text of 1 LikeC4 source. It has 4 parts:
 
 - A comment that says that `spec-dna adopt --system` wrote it, and that a person must edit it.
 - The block `specification` with the kinds `system` and `container`.
-- The block `model`. It has 1 element of the kind `system`, named after the folder of the repository, and 1 element of the kind `container` for each candidate. The candidates are in the order of their paths, and the services with no directory come last. A container with a directory has the metadata `paths` with the glob `<directory>/**`. A container of a service with no directory has no `paths`, and a comment above it names its image.
+- The block `model`. It has 1 element of the kind `system`, named after the repository ([the name](#the-name-of-the-system)), and 1 element of the kind `container` for each candidate. The candidates are in the order of their paths, and the services with no directory come last. A container with a directory has the metadata `paths` with the glob `<directory>/**`. A container of a service with no directory has no `paths`, and a comment above it names its image. A root service has the comment `// build context: the root of the repository` in place of the image.
 - The block `views`. The view `index` shows the system. The view `containers` is `of` the system, and it shows its containers.
 
 The draft draws no relation: each relation that the command finds is a comment ([the comments](#the-comments-for-the-relations)).
@@ -3495,6 +3506,14 @@ The id of an element has only lower case ASCII letters, digits and `_`, and it s
 | 2 directories named `api` | `api`, `api_2` |
 
 Only the lower case ASCII letters and the digits of a name stay. A run of other characters, such as `-`, `.` or a letter that is not ASCII, becomes 1 `_`, and a `_` at the start or at the end is dropped. A capital letter becomes lower case. The title of an element is the name as written. The tests run the draft of each such name with LikeC4 1.62.0.
+
+### The root service
+
+A service whose build context is the root of the repository (`build: .`, `build: ./`, or `build:` with `context: .` or `context: ./`) is a container with no `paths`. Its title is the name of the service, and the comment `// build context: the root of the repository` is above it. A service that has a root build and an `image` is a root service too. The `depends_on` of a root service, and the `depends_on` of another service on it, stay in the draft as comments for the relations. Another form of the root, such as `././`, is not read.
+
+### The name of the system
+
+The element of the kind `system` has the name of the repository for its id and its title. The URL is the first value of `remote.origin.url` in the git configuration (the fetch URL, when the remote has 2 URLs). The name is the last segment of the URL, with no query (`?`), no fragment (`#`), no last `/` and no `.git`. A URL in the form `host:path/name.git` gives `name`, and so does `https://user:token@host/owner/name.git`. The command uses the name only if it has only letters, digits, `.`, `_` and `-`: a URL with a user name or a token in its last part, a URL with no path (`https://user:token@host`), and a name with `%` or a space give no name, and the next source gives it. The command prints the name and no other part of the URL. It does not use the network. If the repository has no remote `origin`, or the URL gives no name, the name is the name of the folder of the main checkout. This is the parent of the common git folder when that folder is named `.git`, so a worktree has the name of its main checkout and not the name of its own folder. Else the name is the name of the folder of the root. The id follows the rules of the table above.
 
 ### The comments for the relations
 
@@ -3555,6 +3574,14 @@ These limits stay:
 
 - Two compose files in the root can have a service with the same name. A `depends_on` then goes to the first service of that name, so a comment can name the wrong element.
 - The reader of a `Cargo.toml` takes the text of a line up to the first `#`, so a path with a `#` in it is not read right.
+- Two compose files in the root can have a service of the same name, and the command does not merge them. What happens depends on the first service (the files are read in the order `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`) and on the later one:
+  - An earlier service with a directory and a later root service (`build: .`), or the reverse: the draft has 2 containers with the same title. The second one gets the id `<name>_2`, and the `depends_on` of the root service go to it.
+  - An earlier service with an image only and a later root service: the draft has 1 container, with the image comment. The root service gives nothing, so its `depends_on` is lost.
+  - An earlier root service and a later service with an image only: the draft has 1 container, the root one. The image comment is not there.
+- The name of the system comes from the git configuration that git reads for the repository. A `remote.origin.url` in the global or the system configuration names the system too. If the repository has a separate git folder (`git init --separate-git-dir`) that is named `.git`, the system gets the name of the folder that holds it. A separate git folder with another name gives the name of the folder of the root.
+- A merge list written on 2 lines (`<<: [*a` and then `, *b]`) gives only the first alias. The reader takes 1 line for the key, so it drops the second alias, and it prints no message.
+- The limit of 10000 lines counts lines, not bytes. A very long line of an anchor that a service merges many times takes time in proportion to the length of the line.
+- The reader keeps the draft in memory. A compose file with thousands of services that each merge thousands of `depends_on` entries gives a very large draft and needs much memory. The limit of 10000 lines bounds the time to read a service, and not the size of the draft.
 
 ## import
 

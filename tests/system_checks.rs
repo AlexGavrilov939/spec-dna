@@ -1309,3 +1309,172 @@ fn rule_3_the_names_that_the_page_describes_count_as_it_says() {
     assert!(lines[0].contains("`main.go`"), "{lines:?}");
     assert!(lines[1].contains("`hidden/.hidden.rs`"), "{lines:?}");
 }
+
+// Change `system-draft-services` (ADR 0065, section 3): the runner script.
+
+/// The lines of SD653 for a tree with the key `command` and the tracked files `files`. The
+/// model owns none of these files.
+fn script_lines(command: &str, files: &[&str]) -> Vec<String> {
+    let extra = format!("command = \"{command}\"\n");
+    with_files(&extra, files).lines_of("SD653")
+}
+
+#[test]
+fn rule_4_the_script_of_the_key_command_is_no_code_with_no_owner() {
+    let lines = script_lines("scripts/likec4.sh", &["scripts/likec4.sh", "other/x.py"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 code file in `other`: `other/x.py`;"),
+        "{lines:?}"
+    );
+    // With no other file, no finding remains.
+    let lines = script_lines("scripts/likec4.sh", &["scripts/likec4.sh"]);
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn rule_4_a_leading_dot_slash_of_the_value_is_ignored() {
+    for command in ["./scripts/likec4.sh", "././scripts/likec4.sh"] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert!(lines.is_empty(), "{command}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_another_shell_file_in_the_same_folder_is_still_reported() {
+    let lines = script_lines(
+        "scripts/likec4.sh",
+        &["scripts/likec4.sh", "scripts/other.sh"],
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 code file in `scripts`: `scripts/other.sh`;"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_value_with_no_slash_names_no_file() {
+    let lines = script_lines("likec4.sh", &["likec4.sh"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("at the root of the repository: `likec4.sh`"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_script_that_no_tracked_file_has_changes_nothing() {
+    let lines = script_lines("scripts/missing.sh", &["other/x.py"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`other/x.py`"), "{lines:?}");
+}
+
+#[test]
+fn rule_4_a_script_that_a_path_of_the_model_owns_still_counts_for_its_element() {
+    // `tools/**` owns the script, so SD655 does not report the element `tools` as empty
+    // even when the script is the only file of the element.
+    let extra = "command = \"tools/run.sh\"\n";
+    let els = [
+        el("shop", None),
+        el("tools", Some("[\"tools/run.sh\"]")),
+        el("api", Some("[\"src/api/**\"]")),
+    ];
+    let table = format!("{TABLE}{extra}");
+    let t = bare("standard", &table, &body(&els));
+    for p in ["tools/run.sh", "other/x.py"] {
+        t.repo.write(p, "x\n");
+    }
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    assert!(t.lines_of("SD655").is_empty(), "{:?}", t.lines(&[]));
+    let lines = t.lines_of("SD653");
+    assert!(
+        lines.iter().all(|l| !l.contains("tools/run.sh")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_the_path_of_the_value_is_compared_after_a_lexical_cleaning() {
+    for command in [
+        "scripts/../scripts/likec4.sh",
+        "scripts//likec4.sh",
+        "scripts/./likec4.sh",
+        ".//scripts/likec4.sh",
+        "./scripts/x/../likec4.sh",
+        "a/../scripts/likec4.sh",
+    ] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert!(lines.is_empty(), "{command}: {lines:?}");
+    }
+    // A value that names another file, or leaves the root, skips nothing.
+    for command in [
+        "../scripts/likec4.sh",
+        "scripts/../../scripts/likec4.sh",
+        "/nowhere/scripts/likec4.sh",
+        "scripts/other/../other.sh",
+        "./",
+    ] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert_eq!(lines.len(), 1, "{command}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_an_absolute_path_inside_the_root_counts_and_another_does_not() {
+    let t = bare("standard", TABLE, &model());
+    let script = t.repo.dir.join("scripts/likec4.sh");
+    for (command, skipped) in [
+        (script.display().to_string(), true),
+        (
+            format!("{}/../{}", script.parent().unwrap().display(), "other.sh"),
+            false,
+        ),
+        (
+            format!("{}//scripts/./likec4.sh", t.repo.dir.display()),
+            true,
+        ),
+    ] {
+        let extra = format!("{TABLE}command = \"{command}\"\n");
+        let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+        t.repo.write("spec-dna.toml", &text);
+        t.repo.write("scripts/likec4.sh", "x\n");
+        t.repo.git(&["add", "-A"]);
+        t.repo.commit("script");
+        t.build();
+        let lines = t.lines_of("SD653");
+        assert_eq!(lines.is_empty(), skipped, "{command}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_an_absolute_path_to_a_link_skips_the_file_that_the_link_names_and_not_the_link() {
+    let t = bare("standard", TABLE, &model());
+    t.repo.write("real/x.sh", "x\n");
+    std::fs::create_dir_all(t.repo.dir.join("scripts")).unwrap();
+    std::os::unix::fs::symlink("../real/x.sh", t.repo.dir.join("scripts/run.sh")).unwrap();
+    let command = t.repo.dir.join("scripts/run.sh").display().to_string();
+    let extra = format!("{TABLE}command = \"{command}\"\n");
+    let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+    t.repo.write("spec-dna.toml", &text);
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("link");
+    t.build();
+    // The absolute path is resolved, so the file `real/x.sh` is skipped and the link is not.
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`scripts/run.sh`"), "{lines:?}");
+    assert!(!lines[0].contains("real/x.sh"), "{lines:?}");
+    // A relative path is not resolved: the link itself is skipped.
+    let extra = format!("{TABLE}command = \"scripts/run.sh\"\n");
+    let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+    t.repo.write("spec-dna.toml", &text);
+    t.repo.commit("relative");
+    t.build();
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`real/x.sh`"), "{lines:?}");
+    assert!(!lines[0].contains("scripts/run.sh"), "{lines:?}");
+}

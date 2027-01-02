@@ -81,7 +81,7 @@ Write the file in the `paths` of an element, or put its glob in `[system] ignore
 
 ## Start with a draft
 
-`spec-dna adopt --system` finds the parts of your repository and prints the draft of a source. It needs no table `[system]`, and it changes no file unless you give `--write`. It reads the files that git tracks or does not ignore. A part is a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod` and others) or a `Dockerfile`, or a service of a compose file in the root. [The command reference](../commands.md#adopt---system) lists the files and the forms of a compose file that it reads.
+`spec-dna adopt --system` finds the parts of your repository and prints the draft of a source. It needs no table `[system]`, and it changes no file unless you give `--write`. It reads the files that git tracks or does not ignore. A part is a directory with a package manifest (`package.json`, `Cargo.toml`, `go.mod` and others) or a `Dockerfile`, or a service of a compose file in the root. The compose file can use anchors and the merge key `<<`: a service line with an anchor (`web: &web`) is a service, and another service can merge it. A service with the root as its build context is a container with no paths. The system has the name of the repository: the name in the URL of the remote `origin`, else the folder of the main checkout. A URL gives a name only if its last part has letters, digits, `.`, `_` and `-`. [The command reference](../commands.md#adopt---system) lists the files and the forms of a compose file that it reads.
 
 ### Run it
 
@@ -178,7 +178,7 @@ The metadata key `paths` of an element has a string or an array of strings. Each
 | --- | --- | --- |
 | SD651 | `system-export-stale` | The export or its stamp is missing, or it does not match the sources, the pinned version or the export bytes |
 | SD652 | `system-export-unreadable` | The export or its stamp cannot be read, or it is not in the form that `system build` writes |
-| SD653 | `system-unowned-code` | A tracked code file that no element owns (one line for each top directory). It skips the folder `[evals] dir` and the globs of `[system] ignore` ([the files that count as code](../diagnostics.md#the-system-model-sd651-to-sd655)) |
+| SD653 | `system-unowned-code` | A tracked code file that no element owns (one line for each top directory). It skips the folder `[evals] dir`, the script of `[system] command` and the globs of `[system] ignore` ([the files that count as code](../diagnostics.md#the-system-model-sd651-to-sd655)) |
 | SD654 | `system-path-shared` | 2 elements with the same parent own the same file |
 | SD655 | `system-glob-empty` | The `paths` of an element match no tracked file |
 
@@ -222,6 +222,8 @@ The run of this script with Docker Desktop (Docker 29.7.2), the image `node:24-a
 - The container reads the `package.json` of the repository, because the repository is its working folder. With the pin `"devEngines":{"runtime":{"name":"node","version":"^12.0.0","onFail":"error"}}`, the script with no `--force` exited with 1 and `EBADDEVENGINES`. With `npx --force` it wrote the export. The Node of the image runs LikeC4, so the script has `--force`.
 - The version in the script must be equal to `[system] likec4`. spec-dna writes the value of `likec4` in the stamp, and it does not read the script.
 - The 2 starts of `system build` with this script took about 1 minute in this run.
+
+If the script has a code extension, such as `tools/likec4.sh`, SD653 does not report it when `[system] command` names it. Write the path with a `/`: a value with no `/` names a program on `PATH`.
 
 The export of this script and the export of the LikeC4 of the machine had the same bytes for the same model. `spec-dna system build --check` gave exit 0 in both directions: an export that the container made, checked with the machine, and the reverse.
 

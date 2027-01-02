@@ -251,8 +251,8 @@ services:
         image: \"busybox\"
     odd:
         build: ${SRC}/odd
-    root:
-        build: .
+    dots:
+        build: ././
     outside:
         build: ../elsewhere
     none:
@@ -280,13 +280,13 @@ volumes:
     assert!(has(&d, "        // image: busybox"), "{d}");
     assert!(has(&d, "        db = container 'db'"), "{d}");
     // A service with a build context that the command does not read is no candidate.
-    for bad in ["odd", "root", "outside", "none", "elsewhere"] {
+    for bad in ["odd", "dots", "outside", "none", "elsewhere"] {
         assert!(!d.contains(&format!("{bad} = container")), "{d}");
     }
 }
 
 #[test]
-fn rule_2_a_service_with_a_merge_key_or_extends_gives_no_candidate_and_no_comment() {
+fn rule_2_a_service_with_an_unknown_alias_or_extends_gives_no_candidate_and_no_comment() {
     let compose = "\
 services:
     base:
@@ -536,6 +536,8 @@ services:
         note("backend", "cache"),
         note("backend", "db"),
         note("jobs", "db"),
+        // The service `lonely` has the root as its build context, and it is a container.
+        note("lonely", "db"),
         note("web", "backend"),
         note("web", "cache"),
         note("worker", "backend"),
@@ -1055,4 +1057,921 @@ fn rule_8_the_real_likec4_reads_the_draft_of_3_layouts_and_of_each_reserved_word
     for folder in ["view", "metadata", "3d", "my-app.v2", "kärnan"] {
         real_check(real, folder, folder, &PARTS);
     }
+}
+
+// Change `system-draft-services` (ADR 0065, section 3). The rules of its spec: 1 the merge
+// key, 2 the root service, 3 the name, 5 no other change.
+
+/// The draft of a tree with a compose file and the extra files `extra`.
+fn compose_draft(compose: &str, extra: &[(&str, &str)]) -> String {
+    let mut files = vec![(COMPOSE, compose)];
+    files.extend_from_slice(extra);
+    tree(&files).draft()
+}
+
+/// The relation comments of a draft, with the text `depends_on in docker-compose.yml` cut.
+fn relations(draft: &str) -> Vec<String> {
+    draft
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("// shop."))
+        .filter_map(|l| l.strip_suffix(" 'depends_on in docker-compose.yml'"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn rule_1_a_merge_key_gives_the_keys_of_the_anchor_and_a_key_of_the_service_wins() {
+    let compose = "\
+x-base: &base
+    build:
+        context: ./web
+    image: base-image
+    depends_on:
+        - db
+services:
+    web:
+        <<: *base
+    admin:
+        <<: *base
+        build: ./admin
+    worker:
+        <<: *base
+        build: ./worker
+        depends_on: []
+    db:
+        image: postgres:16
+";
+    let extra = [("web/x", "x\n"), ("admin/x", "x\n"), ("worker/x", "x\n")];
+    let d = compose_draft(compose, &extra);
+    // The key `x-base` is no service. The directories come first, then the image services.
+    assert_eq!(ids(&d), ["admin", "web", "worker", "db"], "{d}");
+    assert!(has(&d, "                paths 'web/**'"), "{d}");
+    // `depends_on` comes from the anchor, except for the service that has its own list.
+    assert_eq!(relations(&d), ["admin -> shop.db", "web -> shop.db"], "{d}");
+}
+
+#[test]
+fn rule_1_a_merge_key_can_give_only_an_image() {
+    let compose = "\
+x-img: &img
+    image: redis:7
+services:
+    cache:
+        <<: *img
+    plain:
+        restart: always
+";
+    let d = compose_draft(compose, &[]);
+    assert_eq!(ids(&d), ["cache"], "{d}");
+    assert!(has(&d, "        // image: redis:7"), "{d}");
+}
+
+#[test]
+fn rule_1_the_image_of_the_service_wins_and_an_own_image_that_is_not_read_still_wins() {
+    let compose = "\
+x-img: &img
+    image: base:1
+x-build: &build
+    build: ./a
+x-first: &first
+    image: first:1
+x-second: &second
+    image: second:1
+services:
+    own:
+        <<: *img
+        image: own:1
+    blank:
+        <<: *img
+        image:
+    plain:
+        <<: *build
+        build:
+    both:
+        <<: [*first, *second]
+    inherits:
+        <<: *img
+";
+    let d = compose_draft(compose, &[("a/x", "x\n")]);
+    assert_eq!(ids(&d), ["both", "inherits", "own"], "{d}");
+    assert!(has(&d, "        // image: own:1"), "{d}");
+    assert!(has(&d, "        // image: first:1"), "{d}");
+    assert!(has(&d, "        // image: base:1"), "{d}");
+    assert!(!d.contains("second:1"), "{d}");
+}
+
+#[test]
+fn rule_1_a_list_of_aliases_gives_the_first_alias_the_win() {
+    // Each service has its own pair, so the first alias of each pair shows in the relations.
+    let compose = "\
+x-a: &a
+    build: ./a
+    depends_on: [db1]
+x-b: &b
+    build: ./b
+    depends_on: [db2]
+x-c: &c
+    build: ./c
+    depends_on: [db3]
+x-d: &d
+    build: ./d
+    depends_on: [db4]
+services:
+    one:
+        <<: [*a, *b]
+    two:
+        <<: [ *c , *d ]
+    db1:
+        image: i1
+    db2:
+        image: i2
+    db3:
+        image: i3
+    db4:
+        image: i4
+";
+    let d = compose_draft(
+        compose,
+        &[
+            ("a/x", "x\n"),
+            ("b/x", "x\n"),
+            ("c/x", "x\n"),
+            ("d/x", "x\n"),
+        ],
+    );
+    assert_eq!(ids(&d), ["a", "c", "db1", "db2", "db3", "db4"], "{d}");
+    assert_eq!(relations(&d), ["a -> shop.db1", "c -> shop.db3"], "{d}");
+}
+
+#[test]
+fn rule_1_a_block_list_of_aliases_is_read_as_a_flow_list_is() {
+    // The second service has the list at the indent of its key.
+    let compose = "\
+x-a: &a
+    build: ./a
+    depends_on: [db1]
+x-b: &b
+    build: ./b
+    depends_on: [db2]
+x-c: &c
+    build: ./c
+    depends_on: [db3]
+x-d: &d
+    build: ./d
+    depends_on: [db4]
+services:
+    one:
+        <<:
+            - *a
+            - *b
+    two:
+        <<:
+        - *c
+        - *d
+    db1:
+        image: i1
+    db2:
+        image: i2
+    db3:
+        image: i3
+    db4:
+        image: i4
+";
+    let d = compose_draft(
+        compose,
+        &[
+            ("a/x", "x\n"),
+            ("b/x", "x\n"),
+            ("c/x", "x\n"),
+            ("d/x", "x\n"),
+        ],
+    );
+    assert_eq!(relations(&d), ["a -> shop.db1", "c -> shop.db3"], "{d}");
+}
+
+#[test]
+fn rule_1_a_service_line_with_an_anchor_is_a_service_and_the_mapping_of_the_anchor() {
+    let compose = "\
+services:
+    web: &web
+        build: ./web
+        depends_on: [db]
+    admin:
+        <<: *web
+        build: ./admin
+    db:
+        image: postgres:16
+";
+    let d = compose_draft(compose, &[("web/x", "x\n"), ("admin/x", "x\n")]);
+    // The service `web` has the directory `web`, and `admin` has its own.
+    assert_eq!(ids(&d), ["admin", "web", "db"], "{d}");
+    assert_eq!(relations(&d), ["admin -> shop.db", "web -> shop.db"], "{d}");
+    let src = tree(&[(COMPOSE, compose), ("web/x", "x\n"), ("admin/x", "x\n")]);
+    let (_, json, _) = src.repo.run(&["adopt", "--system", "--json"]);
+    assert!(
+        json.contains("\"sources\":[\"docker-compose.yml\"]"),
+        "{json}"
+    );
+}
+
+#[test]
+fn rule_1_an_anchored_service_that_is_a_root_service_gives_a_container() {
+    let compose = "\
+services:
+    app: &app
+        build: .
+    worker:
+        <<: *app
+        command: run
+";
+    let d = compose_draft(compose, &[]);
+    assert_eq!(ids(&d), ["app", "worker"], "{d}");
+    let note = "        // build context: the root of the repository\n";
+    assert_eq!(d.matches(note).count(), 2, "{d}");
+    assert!(!d.contains("paths '"), "{d}");
+}
+
+#[test]
+fn rule_1_an_anchor_on_another_key_is_no_service_and_a_line_with_more_than_an_anchor_is_not_read() {
+    let compose = "\
+x-web: &web
+    build: ./web
+volumes:
+    data: &data
+        build: ./data
+services:
+    api:
+        <<: *web
+    flow: &flow {build: ./flow}
+    scalar: &scalar hello
+    both: &both
+    bad: &bad text
+        build: ./bad
+    named: &named
+        image: redis:7
+";
+    let files = [
+        ("web/x", "x\n"),
+        ("data/x", "x\n"),
+        ("flow/x", "x\n"),
+        ("bad/x", "x\n"),
+    ];
+    let d = compose_draft(compose, &files);
+    // `x-web` and `data` are no service. `api` gets the directory `web`. The flow map and
+    // the scalar give nothing, `both` has no keys, and `bad` has a scalar with keys below it.
+    assert_eq!(ids(&d), ["web", "named"], "{d}");
+}
+
+#[test]
+fn rule_1_a_merge_in_an_anchor_is_read_to_a_depth_of_4_and_a_key_of_a_mapping_wins() {
+    let compose = "\
+x-l4: &l4
+    build: ./deep
+x-l3: &l3
+    <<: *l4
+x-l2: &l2
+    <<: *l3
+x-l1: &l1
+    <<: *l2
+x-m5: &m5
+    build: ./too-deep
+x-m4: &m4
+    <<: *m5
+x-m3: &m3
+    <<: *m4
+x-m2: &m2
+    <<: *m3
+x-m1: &m1
+    <<: *m2
+x-base: &base
+    build: ./base
+    image: base-image
+x-mid: &mid
+    <<: *base
+    build: ./mid
+services:
+    ok:
+        <<: *l1
+    bad:
+        <<: *m1
+    web:
+        <<: *mid
+";
+    let extra = [
+        ("deep/x", "x\n"),
+        ("too-deep/x", "x\n"),
+        ("base/x", "x\n"),
+        ("mid/x", "x\n"),
+    ];
+    let d = compose_draft(compose, &extra);
+    // The service `ok` has 4 anchors in its chain, and the service `bad` has 5.
+    assert_eq!(ids(&d), ["deep", "mid"], "{d}");
+}
+
+#[test]
+fn rule_1_an_alias_that_the_reader_cannot_follow_gives_the_service_nothing() {
+    let compose = "\
+x-list: &list
+    - a
+x-self: &self
+    <<: *self
+    build: ./loop
+x-ok: &ok
+    build: ./partial
+services:
+    unknown:
+        <<: *nothing
+        build: ./unknown
+    scalar:
+        <<: *list
+        build: ./scalar
+    looped:
+        <<: *self
+    late:
+        <<: *later
+    partial:
+        <<: [*ok, *missing]
+    twice:
+        <<: *ok
+        <<: *ok
+    ext:
+        extends:
+            file: base.yml
+            service: base
+        build: ./ext
+    extra:
+        <<: *ok
+        extends:
+            service: fine
+    fine:
+        build: ./fine
+x-later: &later
+    build: ./late
+";
+    let dirs = [
+        "loop", "partial", "unknown", "scalar", "late", "ext", "fine",
+    ];
+    let files: Vec<(String, &str)> = dirs.iter().map(|d| (format!("{d}/x"), "x\n")).collect();
+    let extra: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let d = compose_draft(compose, &extra);
+    assert_eq!(ids(&d), ["fine"], "{d}");
+}
+
+#[test]
+fn rule_2_a_service_with_the_root_as_its_build_context_is_a_container_with_no_paths() {
+    let compose = "\
+services:
+    app:
+        build: .
+        depends_on: [db]
+    web:
+        build: ./web
+        depends_on:
+            - app
+    db:
+        image: postgres:16
+    tool:
+        build:
+            context: ./
+    gen:
+        build:
+            context: .
+        image: gen:1
+    empty:
+        build:
+    dots:
+        build: ././
+";
+    let d = compose_draft(compose, &[("web/x", "x\n"), ("README.md", "x\n")]);
+    assert_eq!(ids(&d), ["web", "app", "db", "gen", "tool"], "{d}");
+    let note = "        // build context: the root of the repository\n";
+    for id in ["app", "gen", "tool"] {
+        let at = format!("{note}        {id} = container '{id}'\n");
+        assert!(d.contains(&at), "{id}: {d}");
+    }
+    assert_eq!(d.matches(note).count(), 3, "{d}");
+    // Only the directory `web` has paths. The root is no directory candidate.
+    assert_eq!(d.matches("paths '").count(), 1, "{d}");
+    assert!(has(&d, "                paths 'web/**'"), "{d}");
+    // The relations of the root service stay, in both directions.
+    assert_eq!(relations(&d), ["app -> shop.db", "web -> shop.app"], "{d}");
+    // The JSON has the candidate with no path.
+    let t = tree(&[(COMPOSE, compose), ("web/x", "x\n")]);
+    let (code, json, _) = t.repo.run(&["adopt", "--system", "--json"]);
+    assert_eq!(code, 0, "{json}");
+    assert!(
+        json.contains("\"id\":\"app\",\"path\":null,\"sources\""),
+        "{json}"
+    );
+}
+
+#[test]
+fn rule_2_a_root_service_with_no_depends_on_gives_no_relation() {
+    let compose = "services:\n  app:\n    build: ./\n    image: app:1\n";
+    let d = compose_draft(compose, &[]);
+    assert_eq!(ids(&d), ["app"], "{d}");
+    assert!(d.contains("        // build context: the root of the repository\n"));
+    assert!(!d.contains("->"), "{d}");
+    // The root is no candidate for a directory, so the comment of the nested ones is empty.
+    assert!(!d.contains("is inside"), "{d}");
+}
+
+#[test]
+fn rule_2_two_services_that_merge_a_root_build_give_two_containers() {
+    let compose = "\
+x-base: &base
+    build: .
+services:
+    web:
+        <<: *base
+    worker:
+        <<: *base
+        command: run
+";
+    let d = compose_draft(compose, &[]);
+    assert_eq!(ids(&d), ["web", "worker"], "{d}");
+    assert_eq!(
+        d.matches("        // build context: the root of the repository\n")
+            .count(),
+        2,
+        "{d}"
+    );
+    assert!(!d.contains("paths '"), "{d}");
+}
+
+/// The draft of the tree `PARTS` in the folder `shop` with the remote `origin` at `url`.
+fn draft_with_remote(url: &str) -> String {
+    let t = tree(&PARTS);
+    t.repo.git(&["remote", "add", "origin", url]);
+    t.draft()
+}
+
+#[test]
+fn rule_3_the_name_is_the_last_segment_of_the_url_of_the_remote_origin() {
+    for url in [
+        "git@example.com:acme/widgets.git",
+        "git@example.com:widgets.git",
+        "ssh://git@example.com:2222/acme/widgets.git",
+        "https://example.com/acme/widgets.git",
+        "https://example.com/acme/widgets",
+        "https://example.com/acme/widgets.git/",
+        "https://example.com/acme/widgets//",
+        "https://user:token@example.com/acme/widgets.git",
+        "/srv/git/widgets.git",
+        "file:///srv/git/widgets.git",
+        "../widgets.git",
+    ] {
+        let d = draft_with_remote(url);
+        assert!(has(&d, "    widgets = system 'widgets' {"), "{url}: {d}");
+        assert!(has(&d, "    view containers of widgets {"), "{url}: {d}");
+        for secret in ["token", "user", "example.com"] {
+            assert!(!d.contains(secret), "{url}: {d}");
+        }
+    }
+}
+
+#[test]
+fn rule_3_the_name_follows_the_rules_of_the_id_and_the_quote() {
+    let d = draft_with_remote("git@example.com:acme/My-Repo.git");
+    assert!(has(&d, "    my_repo = system 'My-Repo' {"), "{d}");
+    // A name with another character is no name: the next source (the folder) gives it.
+    let d = draft_with_remote("git@example.com:acme/it's.git");
+    assert!(has(&d, "    shop = system 'shop' {"), "{d}");
+    let d = draft_with_remote("git@example.com:acme/view.git");
+    assert!(has(&d, "    view_ = system 'view' {"), "{d}");
+}
+
+#[test]
+fn rule_3_a_url_with_no_name_gives_the_folder_and_prints_no_part_of_the_url() {
+    for url in [
+        "https://user:token@example.com",
+        "https://user:token@example.com/",
+        "git@example.com:",
+        "https://example.com/acme/.git",
+        ".git",
+    ] {
+        let d = draft_with_remote(url);
+        assert!(has(&d, "    shop = system 'shop' {"), "{url}: {d}");
+        for secret in ["token", "user", "example.com"] {
+            assert!(!d.contains(secret), "{url}: {d}");
+        }
+    }
+}
+
+#[test]
+fn rule_3_the_json_has_only_the_name_of_the_remote() {
+    let t = tree(&PARTS);
+    t.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://user:token@example.com/acme/widgets.git",
+    ]);
+    let (code, out, err) = t.repo.run(&["adopt", "--system", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("system 'widgets'"), "{out}");
+    assert!(!(out + &err).contains("token"));
+}
+
+#[test]
+fn rule_3_only_the_remote_origin_counts() {
+    let t = tree(&PARTS);
+    t.repo.git(&[
+        "remote",
+        "add",
+        "upstream",
+        "git@example.com:acme/widgets.git",
+    ]);
+    assert!(has(&t.draft(), "    shop = system 'shop' {"));
+}
+
+#[test]
+fn rule_3_a_worktree_gets_the_name_of_the_main_checkout() {
+    let t = tree(&PARTS);
+    let main = t.draft();
+    let wt = t._outer.dir.join("feature-wt");
+    t.repo.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "feature",
+        wt.to_str().unwrap(),
+    ]);
+    let w = Repo { dir: wt };
+    let (code, out, err) = w.run(&["adopt", "--system"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(has(&out, "    shop = system 'shop' {"), "{out}");
+    assert_eq!(out, main);
+    // With a remote, the remote wins in the worktree too.
+    t.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@example.com:acme/widgets.git",
+    ]);
+    let (code, out, err) = w.run(&["adopt", "--system"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(has(&out, "    widgets = system 'widgets' {"), "{out}");
+}
+
+#[test]
+fn rule_3_a_git_folder_that_is_not_named_dot_git_gives_the_folder_of_the_root() {
+    let outer = Repo::empty();
+    let dir = outer.dir.join("checkout");
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = outer.dir.join("store");
+    git(
+        &dir,
+        &[
+            "init",
+            "-q",
+            "-b",
+            "main",
+            "--separate-git-dir",
+            store.to_str().unwrap(),
+        ],
+    );
+    let repo = Repo { dir };
+    repo.write("spec-dna.toml", &config_text(""));
+    repo.commit("base");
+    let (code, out, err) = repo.run(&["adopt", "--system"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(has(&out, "    checkout = system 'checkout'"), "{out}");
+}
+
+#[test]
+fn rule_5_a_plain_tree_gives_the_text_of_0_12_1() {
+    let compose = "\
+services:
+    web:
+        build: ./frontend
+        depends_on: [api]
+    api:
+        build:
+            context: ./backend
+    db:
+        image: postgres:16
+    cache:
+        image: redis:7
+";
+    let files = [
+        (COMPOSE, compose),
+        ("frontend/index.html", "x\n"),
+        ("backend/main.py", "x\n"),
+    ];
+    let t = tree(&files);
+    let want = "\
+// Draft of the system model. `spec-dna adopt --system` wrote it.
+// A person must edit it: check each title, each path and each description.
+// The draft draws no relation. Comments in the model list what the command found.
+
+specification {
+    element system
+    element container
+}
+
+model {
+    shop = system 'shop' {
+        backend = container 'backend' {
+            metadata {
+                paths 'backend/**'
+            }
+        }
+        frontend = container 'frontend' {
+            metadata {
+                paths 'frontend/**'
+            }
+        }
+        // image: redis:7
+        cache = container 'cache'
+        // image: postgres:16
+        db = container 'db'
+    }
+
+    // Relations that the command found. Remove the `//` of a line that is true:
+    // shop.frontend -> shop.backend 'depends_on in docker-compose.yml'
+}
+
+views {
+    view index {
+        include *
+    }
+    view containers of shop {
+        include *
+    }
+}
+";
+    assert_eq!(t.draft(), want);
+    let before = snapshot(&t.repo.dir);
+    let (code, out, _) = t.repo.run(&["adopt", "--system", "--write"]);
+    assert_eq!(code, 0);
+    assert_eq!(out, want);
+    assert_eq!(t.repo.read("docs/system/model.c4"), want);
+    let mut after = snapshot(&t.repo.dir);
+    after.remove("docs/system/model.c4");
+    assert_eq!(before, after);
+}
+
+/// A compose file with an anchor, a merge key, a block of `context` in an anchor and a root
+/// service, for the real LikeC4.
+#[test]
+fn rule_8_the_real_likec4_reads_the_draft_of_anchors_a_merge_key_and_a_root_service() {
+    let Some(real) = std::env::var_os("SPEC_DNA_TEST_LIKEC4") else {
+        eprintln!("skipped: SPEC_DNA_TEST_LIKEC4 names no LikeC4 executable");
+        return;
+    };
+    let compose = "\
+x-web: &web
+    build:
+        context: ./web
+    depends_on:
+        - db
+services:
+    web:
+        <<: *web
+    admin:
+        <<: *web
+        build: ./admin
+    gateway:
+        build: .
+        depends_on: [web]
+    db:
+        image: postgres:16
+";
+    let files = [
+        (COMPOSE, compose),
+        ("web/index.html", "x\n"),
+        ("admin/index.html", "x\n"),
+    ];
+    let relations = real_check(real.to_str().unwrap(), "anchors", "shop", &files);
+    assert_eq!(relations, 3);
+}
+
+// The round of the checks of change 3: the work bound, the secrets in a URL, the fetch URL,
+// a long list and the names of anchors.
+
+/// The time of `adopt --system` on the tree, and its output.
+fn timed(t: &Tree) -> (std::time::Duration, String) {
+    let start = std::time::Instant::now();
+    let (code, out, err) = t.repo.run(&["adopt", "--system"]);
+    assert_eq!(code, 0, "{err}");
+    (start.elapsed(), out)
+}
+
+/// A compose file with the anchor `a` (an image) and 3 anchors and a service that each merge
+/// a list of `k` aliases of the anchor before.
+fn wide_compose(k: usize) -> String {
+    let list = |prev: &str| vec![format!("*{prev}"); k].join(", ");
+    format!(
+        "x-a: &a\n    image: busybox\nx-b: &b\n    <<: [{}]\nx-c: &c\n    <<: [{}]\nx-d: &d\n    <<: [{}]\nservices:\n    web:\n        <<: [{}]\n",
+        list("a"),
+        list("b"),
+        list("c"),
+        list("d")
+    )
+}
+
+#[test]
+fn rule_1_the_work_for_1_service_is_bounded() {
+    // 150 aliases at each of 4 levels: the service gives nothing, and the run is fast.
+    let t = tree(&[(COMPOSE, &wide_compose(150))]);
+    let (time, out) = timed(&t);
+    assert!(ids(&out).is_empty(), "{out}");
+    assert!(time.as_secs_f64() < 1.0, "{time:?}");
+    // A small file of the same shape gives the service.
+    let t = tree(&[(COMPOSE, &wide_compose(3))]);
+    assert_eq!(ids(&timed(&t).1), ["web"]);
+}
+
+/// A compose file with the anchor `a` of `lines` lines, and `services` services that each
+/// merge a list of `aliases` aliases of it.
+fn anchor_compose(lines: usize, aliases: usize, services: usize) -> String {
+    let filler: String = (1..lines).map(|n| format!("    k{n}: v\n")).collect();
+    let list = vec!["*a"; aliases].join(", ");
+    let each = format!("    s{{}}:\n        <<: [{list}]\n");
+    let all: String = (0..services)
+        .map(|n| each.replace("{}", &n.to_string()))
+        .collect();
+    format!("x-a: &a\n    image: busybox\n{filler}services:\n{all}")
+}
+
+#[test]
+fn rule_1_a_service_that_reads_10000_lines_gives_a_container_and_1_line_more_gives_nothing() {
+    // The count is the lines of the anchor times the aliases, so each pair proves the edge.
+    for (lines, aliases, want) in [
+        (1, 10_000, 1),
+        (1, 10_001, 0),
+        (10, 1000, 1),
+        (10, 1001, 0),
+        (100, 100, 1),
+        (100, 101, 0),
+        (2500, 4, 1),
+        (2501, 4, 0),
+    ] {
+        let t = tree(&[(COMPOSE, &anchor_compose(lines, aliases, 1))]);
+        assert_eq!(
+            ids(&timed(&t).1).len(),
+            want,
+            "{lines} lines, {aliases} aliases"
+        );
+    }
+}
+
+#[test]
+fn rule_1_a_large_anchor_that_many_services_merge_many_times_is_fast() {
+    // Each service needs more than 10000 lines, so it gives nothing, and the reader stops at
+    // the budget. The service `ok` has its own build and is the only container.
+    for (lines, aliases, services) in [(1000, 900, 100), (3000, 900, 300), (60_000, 1000, 100)] {
+        let compose = format!(
+            "{}    ok:\n        build: ./ok\n",
+            anchor_compose(lines, aliases, services)
+        );
+        let t = tree(&[(COMPOSE, &compose), ("ok/x", "x\n")]);
+        let (time, out) = timed(&t);
+        assert_eq!(ids(&out), ["ok"], "{lines} lines: {out}");
+        assert!(time.as_secs_f64() < 2.0, "{lines} lines: {time:?}");
+    }
+}
+
+#[test]
+fn rule_1_an_anchor_that_a_service_merges_again_through_a_chain_counts_each_read() {
+    // `b` merges `a` (50 lines) 100 times: a read of `b` costs 1 + 5000 lines. A service that
+    // merges `b` 2 times reads 10002 lines and gives nothing. With 1 time it gives a container.
+    let filler: String = (1..50).map(|n| format!("    k{n}: v\n")).collect();
+    let inner = vec!["*a"; 100].join(", ");
+    for (times, want) in [(1, 1), (2, 0)] {
+        let outer = vec!["*b"; times].join(", ");
+        let compose = format!(
+            "x-a: &a\n    image: busybox\n{filler}x-b: &b\n    <<: [{inner}]\nservices:\n    web:\n        <<: [{outer}]\n"
+        );
+        let t = tree(&[(COMPOSE, &compose)]);
+        assert_eq!(ids(&timed(&t).1).len(), want, "{times}");
+    }
+}
+
+#[test]
+fn rule_1_a_list_of_100000_items_is_read_in_linear_time() {
+    // The bound is wide, for the slow build of the tests: a read that is quadratic takes
+    // minutes.
+    let items: String = (0..100_000)
+        .map(|n| format!("            - a{n}\n"))
+        .collect();
+    let compose = format!(
+        "services:\n    web:\n        build: ./web\n        depends_on:\n{items}    db:\n        image: pg\n"
+    );
+    let t = tree(&[(COMPOSE, &compose), ("web/x", "x\n")]);
+    let (time, out) = timed(&t);
+    assert_eq!(ids(&out), ["web", "db"], "{out}");
+    assert!(time.as_secs_f64() < 3.0, "{time:?}");
+    // The same with the list at the indent of its key, and with many anchors.
+    let items: String = (0..100_000).map(|n| format!("        - a{n}\n")).collect();
+    let anchors: String = (0..20_000)
+        .map(|n| format!("x-{n}: &n{n}\n    image: i\n"))
+        .collect();
+    let compose = format!(
+        "{anchors}services:\n    web:\n        build: ./web\n        depends_on:\n{items}    db:\n        <<: *n19999\n"
+    );
+    let t = tree(&[(COMPOSE, &compose), ("web/x", "x\n")]);
+    let (time, out) = timed(&t);
+    assert_eq!(ids(&out), ["web", "db"], "{out}");
+    assert!(time.as_secs_f64() < 3.0, "{time:?}");
+}
+
+#[test]
+fn rule_1_a_name_of_an_anchor_is_any_text_up_to_a_space_a_comma_or_a_bracket() {
+    let compose = "\
+x-base: &base.v1
+    build: ./web
+x-ü: &ü:2
+    image: redis:7
+x-at: &a@b/c
+    depends_on: [db]
+services:
+    web:
+        <<: [*base.v1, *a@b/c]
+    cache:
+        <<: *ü:2
+    db:
+        image: pg
+";
+    let d = compose_draft(compose, &[("web/x", "x\n")]);
+    assert_eq!(ids(&d), ["web", "cache", "db"], "{d}");
+    assert_eq!(relations(&d), ["web -> shop.db"], "{d}");
+}
+
+/// The text of every output of a run that holds a secret: the draft, the JSON, the file.
+fn outputs_of(t: &Tree) -> String {
+    let (_, json, err) = t.repo.run(&["adopt", "--system", "--json"]);
+    let (_, text, err2) = t.repo.run(&["adopt", "--system", "--write"]);
+    format!(
+        "{json}{err}{text}{err2}{}",
+        t.repo.read("docs/system/model.c4")
+    )
+}
+
+#[test]
+fn rule_3_a_query_a_fragment_or_a_form_with_no_path_never_gives_a_secret() {
+    for (url, want) in [
+        ("https://host/o/widgets.git?private_token=S3CRET", "widgets"),
+        ("https://host/o/n.git#S3CRET", "n"),
+        ("https://host/o/n?a=b/S3CRET", "n"),
+        ("user:S3CRET@host", "shop"),
+        ("//user:S3CRET@host", "shop"),
+        ("https:user:S3CRET@host", "shop"),
+        ("https://user:to/S3CRET@host", "shop"),
+        ("user:S3CRET@host:n", "shop"),
+        ("ext::ssh -i /k S3CRET@h", "shop"),
+        ("https://host/o/N%20S3CRET", "shop"),
+        ("https://host/o/S3CRET%2Fn.git", "shop"),
+        ("https://host/o/a b", "shop"),
+    ] {
+        let t = tree(&PARTS);
+        t.repo.git(&["remote", "add", "origin", url]);
+        let all = outputs_of(&t);
+        assert!(
+            !all.contains("S3CRET") && !all.to_lowercase().contains("s3cret"),
+            "{url}: {all}"
+        );
+        assert!(all.contains(&format!("system '{want}'")), "{url}: {all}");
+    }
+}
+
+#[test]
+fn rule_3_a_plain_url_still_gives_its_name() {
+    for url in [
+        "https://user:S3CRET@host/o/n.git",
+        "git@host:o/n.git",
+        "ssh://host/n",
+        "https://host/o/n/",
+        "https://host/o/n.git/",
+        "host:n",
+    ] {
+        let t = tree(&PARTS);
+        t.repo.git(&["remote", "add", "origin", url]);
+        let all = outputs_of(&t);
+        assert!(!all.contains("S3CRET"), "{url}: {all}");
+        assert!(all.contains("system 'n'"), "{url}: {all}");
+    }
+}
+
+#[test]
+fn rule_3_the_first_url_of_the_remote_origin_gives_the_name() {
+    let t = tree(&PARTS);
+    t.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@example.com:acme/fetch-repo.git",
+    ]);
+    t.repo.git(&[
+        "remote",
+        "set-url",
+        "--add",
+        "origin",
+        "git@example.com:acme/push-repo.git",
+    ]);
+    let d = t.draft();
+    assert!(has(&d, "    fetch_repo = system 'fetch-repo' {"), "{d}");
+    assert!(!d.contains("push"), "{d}");
 }

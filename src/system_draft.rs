@@ -4,7 +4,8 @@
 use crate::config::Config;
 use crate::json::{self, Obj, Value};
 use crate::repo::{Fatal, Repo};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 const MANIFESTS: &str = "package.json Cargo.toml go.mod pyproject.toml pom.xml build.gradle build.gradle.kts composer.json Gemfile Dockerfile";
 const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compose.yml";
@@ -13,13 +14,14 @@ const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compo
 const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba self shape size sizing specification style summary super tag tail technology this title true variant view views where with";
 const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments in the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
 
-/// A container. `dir` is `None` for a service that has an image and no build.
+/// A container. `dir` is `None` for an image service and for a root service.
 #[derive(Default)]
 struct Cand {
     id: String,
     title: String,
     dir: Option<String>,
     image: Option<String>,
+    root: bool,
     sources: BTreeSet<String>,
 }
 
@@ -43,79 +45,218 @@ fn context(text: &str) -> Option<String> {
     (!text.contains([':', '$', '*', '&']) && sane(d)).then(|| d.to_string())
 }
 
+fn is_root(text: &str) -> bool {
+    matches!(text, "." | "./")
+}
+
 fn unquote(v: &str) -> &str {
     v.trim().trim_matches(['"', '\''])
 }
 
-/// The services of a compose file. The reader takes the common forms: `build: <dir>`,
-/// `build:` with `context:`, `image:`, and `depends_on` as a list, as a map or as
-/// `[a, b]`. A service in a flow map, an anchor and a merge key give nothing.
-fn compose(text: &str) -> Vec<Service> {
-    let lines: Vec<(usize, &str)> = text
-        .lines()
-        .map(|l| l.split(" #").next().unwrap_or(l).trim_end())
-        .filter(|l| !l.trim_start().is_empty() && !l.trim_start().starts_with('#'))
-        .map(|l| (l.len() - l.trim_start().len(), l.trim_start()))
-        .collect();
-    // The lines at the first indent below the line `i`. A list can have the indent of its key.
-    let kids = |i: usize| -> Vec<usize> {
-        let below =
-            |l: &(usize, &str)| l.0 > lines[i].0 || (l.0 == lines[i].0 && l.1.starts_with("- "));
-        let first = lines.get(i + 1).map(|l| l.0);
-        (i + 1..)
-            .zip(&lines[i + 1..])
-            .take_while(|(_, l)| below(l))
-            .filter(|(_, l)| Some(l.0) == first)
-            .map(|(j, _)| j)
+#[derive(Clone, Default)]
+struct Keys {
+    build: Option<String>,
+    /// `Some(None)`: the key is there, and its value is not read.
+    image: Option<Option<String>>,
+    deps: Option<Vec<String>>,
+}
+
+struct Reader<'a> {
+    lines: Vec<(usize, &'a str)>,
+    /// For each name: the line and the size of each anchor mapping, in the order of the file.
+    anchors: HashMap<&'a str, Vec<(usize, usize)>>,
+    anchored: HashSet<usize>,
+    read: RefCell<HashMap<(usize, usize), (Keys, usize)>>,
+}
+
+const MERGE_DEPTH: usize = 4;
+/// The work for 1 service: the count of lines of anchor mappings that the reader reads.
+const MERGE_LINES: usize = 10_000;
+
+/// The name of an anchor or an alias: the text after the mark, with no space, comma or `[]{}`.
+fn anchor_name(text: &str, mark: char) -> Option<&str> {
+    let name = text.trim().strip_prefix(mark)?;
+    (!name.is_empty() && !name.contains([' ', ',', '[', ']', '{', '}'])).then_some(name)
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Self {
+        let lines = text
+            .lines()
+            .map(|l| l.split(" #").next().unwrap_or(l).trim_end())
+            .filter(|l| !l.trim_start().is_empty() && !l.trim_start().starts_with('#'))
+            .map(|l| (l.len() - l.trim_start().len(), l.trim_start()))
+            .collect();
+        let mut r = Reader {
+            lines,
+            anchors: HashMap::new(),
+            anchored: HashSet::new(),
+            read: RefCell::default(),
+        };
+        for i in 0..r.lines.len() {
+            let name = r.lines[i]
+                .1
+                .split_once(':')
+                .and_then(|(_, v)| anchor_name(v, '&'));
+            let block = r
+                .lines
+                .get(i + 1)
+                .is_some_and(|n| n.0 > r.lines[i].0 && !n.1.starts_with("- "));
+            if let (Some(name), true) = (name, block) {
+                let lines = r.span(i);
+                r.anchors.entry(name).or_default().push((i, lines));
+                r.anchored.insert(i);
+            }
+        }
+        r
+    }
+
+    /// The count of the lines below the line `i`. A list can have the indent of its key.
+    fn span(&self, i: usize) -> usize {
+        let (indent, _) = self.lines[i];
+        let below = |l: &&(usize, &str)| l.0 > indent || (l.0 == indent && l.1.starts_with("- "));
+        self.lines[i + 1..].iter().take_while(below).count()
+    }
+
+    fn kids(&self, i: usize) -> Vec<usize> {
+        let first = self.lines.get(i + 1).map(|l| l.0);
+        (i + 1..i + 1 + self.span(i))
+            .filter(|&j| Some(self.lines[j].0) == first)
             .collect()
-    };
-    let kv = |j: usize| {
-        let t = lines[j].1;
+    }
+
+    fn kv(&self, j: usize) -> (&'a str, &'a str) {
+        let t = self.lines[j].1;
         t.split_once(':')
             .map_or((t, ""), |(k, v)| (unquote(k), unquote(v)))
-    };
-    let Some(root) = lines.iter().position(|l| *l == (0, "services:")) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for s in kids(root) {
-        let (name, rest) = kv(s);
-        let simple = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        if !rest.is_empty() || name.is_empty() || !name.chars().all(simple) {
-            continue;
-        }
-        let mut svc = Service {
-            name: name.to_string(),
-            ..Service::default()
-        };
-        let props = kids(s);
-        if props.iter().any(|&p| ["<<", "extends"].contains(&kv(p).0)) {
-            continue;
-        }
-        for p in props {
-            let (key, v) = kv(p);
+    }
+
+    fn own(&self, props: &[usize]) -> Keys {
+        let mut keys = Keys::default();
+        for &p in props {
+            let (key, v) = self.kv(p);
             match key {
-                "image"
-                    if !["", "null", "~"].contains(&v)
-                        && !v.starts_with(['*', '&', '|', '>', '{', '[', '!']) =>
-                {
-                    svc.image = Some(v.chars().filter(|c| !c.is_control()).collect());
+                "image" => {
+                    let read = !["", "null", "~"].contains(&v)
+                        && !v.starts_with(['*', '&', '|', '>', '{', '[', '!']);
+                    keys.image =
+                        Some(read.then(|| v.chars().filter(|c| !c.is_control()).collect()));
                 }
                 "build" => {
-                    let ctx = kids(p).into_iter().map(kv).find(|k| k.0 == "context");
+                    let ctx = self
+                        .kids(p)
+                        .into_iter()
+                        .map(|k| self.kv(k))
+                        .find(|k| k.0 == "context");
                     let text = Some(v).filter(|v| !v.is_empty()).or(ctx.map(|k| k.1));
-                    svc.build = Some(text.unwrap_or("").to_string());
+                    keys.build = Some(text.unwrap_or("").to_string());
                 }
                 "depends_on" => {
-                    let item = |c: usize| lines[c].1.strip_prefix("- ").map_or(kv(c).0, unquote);
+                    let item = |c: usize| {
+                        self.lines[c]
+                            .1
+                            .strip_prefix("- ")
+                            .map_or(self.kv(c).0, unquote)
+                    };
                     let flow = v.trim_matches(['[', ']']).split(',');
-                    let items = flow.chain(kids(p).into_iter().map(item));
-                    svc.deps = items.map(|d| unquote(d).to_string()).collect();
+                    let items = flow.chain(self.kids(p).into_iter().map(item));
+                    keys.deps = Some(items.map(|d| unquote(d).to_string()).collect());
                 }
                 _ => {}
             }
         }
-        out.push(svc);
+        keys
+    }
+
+    /// The aliases of the merge key on the line `m`, one at a time. `None`: no alias.
+    fn aliases(&self, m: usize) -> Option<Box<dyn Iterator<Item = Option<&'a str>> + '_>> {
+        let v = self.kv(m).1;
+        if v.is_empty() {
+            let kids = self.kids(m);
+            let item = move |k: usize| self.lines[k].1.strip_prefix("- ");
+            let items = kids
+                .into_iter()
+                .map(move |k| item(k).and_then(|i| anchor_name(i, '*')));
+            return (self.span(m) > 0).then(|| Box::new(items) as Box<_>);
+        }
+        let items: Box<dyn Iterator<Item = &'a str>> = match v.strip_prefix('[') {
+            Some(f) => Box::new(f.strip_suffix(']').unwrap_or(f).split(',')),
+            None => Box::new(std::iter::once(v)),
+        };
+        Some(Box::new(items.map(|i| anchor_name(i, '*'))))
+    }
+
+    /// The keys of the anchor on the line `at`. A second read counts the same lines.
+    fn anchor_keys(&self, at: usize, level: usize, work: &Cell<usize>) -> Option<Keys> {
+        if let Some((keys, lines)) = self.read.borrow().get(&(at, level)) {
+            work.set(work.get() + lines);
+            return (work.get() <= MERGE_LINES).then(|| keys.clone());
+        }
+        let before = work.get();
+        let keys = self.keys(&self.kids(at), level, work)?;
+        let lines = work.get() - before;
+        self.read
+            .borrow_mut()
+            .insert((at, level), (keys.clone(), lines));
+        Some(keys)
+    }
+
+    /// The keys of the mapping with the lines `props`, and the keys of its merged mappings as
+    /// defaults. `None`: the mapping gives nothing. `work` counts the lines of anchors read for
+    /// 1 service: above `MERGE_LINES`, the service gives nothing.
+    fn keys(&self, props: &[usize], level: usize, work: &Cell<usize>) -> Option<Keys> {
+        let key = |p: &usize, name: &str| self.kv(*p).0 == name;
+        if props.iter().any(|p| key(p, "extends")) {
+            return None;
+        }
+        let mut out = self.own(props);
+        let merges: Vec<usize> = props.iter().copied().filter(|p| key(p, "<<")).collect();
+        match merges[..] {
+            [] => {}
+            [m] if level < MERGE_DEPTH => {
+                for name in self.aliases(m)? {
+                    let lines = self.anchors.get(name?)?;
+                    let (at, size) = lines[lines.partition_point(|l| l.0 < m).checked_sub(1)?];
+                    work.set(work.get() + size);
+                    if work.get() > MERGE_LINES {
+                        return None;
+                    }
+                    let base = self.anchor_keys(at, level + 1, work)?;
+                    out.build = out.build.or(base.build);
+                    out.image = out.image.or(base.image);
+                    out.deps = out.deps.or(base.deps);
+                }
+            }
+            _ => return None,
+        }
+        Some(out)
+    }
+}
+
+/// The services of a compose file. The reader takes `build`, `image` and `depends_on`, and the
+/// merge key `<<` with aliases. A service line with only an anchor is a service. A service in a
+/// flow map, with `extends` or with a merge key that the reader cannot follow gives nothing.
+fn compose(text: &str) -> Vec<Service> {
+    let r = Reader::new(text);
+    let Some(root) = r.lines.iter().position(|l| *l == (0, "services:")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for s in r.kids(root) {
+        let (name, rest) = r.kv(s);
+        let simple = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+        let anchored = r.anchored.contains(&s);
+        if !(rest.is_empty() || anchored) || name.is_empty() || !name.chars().all(simple) {
+            continue;
+        }
+        if let Some(keys) = r.keys(&r.kids(s), 0, &Cell::new(0)) {
+            out.push(Service {
+                name: name.to_string(),
+                build: keys.build,
+                image: keys.image.flatten(),
+                deps: keys.deps.unwrap_or_default(),
+            });
+        }
     }
     out
 }
@@ -219,12 +360,17 @@ fn find(
     }
     services.sort_by(|a, b| a.1.name.cmp(&b.1.name));
     for (file, s) in &services {
-        if let (None, Some(image)) = (&s.build, &s.image)
-            && !cands.iter().any(|c| c.dir.is_none() && c.title == s.name)
+        let root = s.build.as_deref().is_some_and(is_root);
+        let image = match (&s.build, &s.image) {
+            (None, Some(image)) => Some(image.clone()),
+            _ => None,
+        };
+        if (image.is_some() || root) && !cands.iter().any(|c| c.dir.is_none() && c.title == s.name)
         {
             cands.push(Cand {
                 title: s.name.clone(),
-                image: Some(image.clone()),
+                image,
+                root,
                 sources: BTreeSet::from([file.to_string()]),
                 ..Cand::default()
             });
@@ -242,6 +388,7 @@ fn find(
     }
     let at = |d: &str| cands.iter().position(|c| c.dir.as_deref() == Some(d));
     let element = |s: &Service| match &s.build {
+        Some(b) if is_root(b) => cands.iter().position(|c| c.root && c.title == s.name),
         Some(b) => context(b).and_then(|d| at(owner(&d).unwrap_or(&d))),
         None => cands
             .iter()
@@ -301,14 +448,39 @@ fn find(
     (cands, rels, nested)
 }
 
+/// The name of the repository: the last segment of a URL. Only this segment leaves the function.
+fn repo_name(url: &str) -> Option<String> {
+    let url = url.split(['?', '#']).next().unwrap_or("").trim();
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map_or("", |(_, p)| p),
+        None => url.split_once(':').map_or(url, |(_, p)| p),
+    };
+    let last = path.rsplit(['/', '\\']).find(|s| !s.is_empty())?;
+    let name = last.strip_suffix(".git").unwrap_or(last);
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    (!matches!(name, "" | "." | "..") && name.chars().all(plain)).then(|| name.to_string())
+}
+
+/// The name of the system: the remote `origin`, else the main checkout, else the root folder.
+fn system_name(repo: &Repo) -> String {
+    let main = || {
+        let common = repo.git.common_dir()?;
+        let dir = (common.file_name()? == ".git").then(|| common.parent())??;
+        Some(dir.file_name()?.to_string_lossy().to_string())
+    };
+    repo.git
+        .remote_url("origin")
+        .and_then(|url| repo_name(&url))
+        .or_else(main)
+        .unwrap_or_else(|| {
+            let root = repo.root.file_name().unwrap_or_default();
+            root.to_string_lossy().to_string()
+        })
+}
+
 fn draft(repo: &Repo, files: &[String]) -> (String, String) {
     let (cands, rels, nested) = find(files, &|p| std::fs::read_to_string(repo.root.join(p)).ok());
-    let folder = repo
-        .root
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
+    let folder = system_name(repo);
     let sys = make_id(&folder);
     let empty = cands.is_empty();
     let mut t = format!(
@@ -321,6 +493,9 @@ fn draft(repo: &Repo, files: &[String]) -> (String, String) {
         t += &match (&c.dir, &c.image) {
             (Some(d), _) => format!(
                 "        {id} = container {title} {{\n            metadata {{\n                paths '{d}/**'\n            }}\n        }}\n"
+            ),
+            _ if c.root => format!(
+                "        // build context: the root of the repository\n        {id} = container {title}\n"
             ),
             (None, image) => format!(
                 "        // image: {}\n        {id} = container {title}\n",
