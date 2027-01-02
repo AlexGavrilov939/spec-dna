@@ -14,15 +14,13 @@ const COMPOSE: &str = "compose.yaml compose.yml docker-compose.yaml docker-compo
 const RESERVED: &str = "and border color description dynamic exclude extend extends false from global head icon icons import include is it kind likec4lib line link metadata multiple not notation notes of opacity or order padding predicate rank rgb rgba self shape size sizing specification style summary super tag tail technology this title true variant view views where with";
 const HEAD: &str = "// Draft of the system model. `spec-dna adopt --system` wrote it.\n// A person must edit it: check each title, each path and each description.\n// The draft draws no relation. Comments in the model list what the command found.\n\nspecification {\n    element system\n    element container\n}\n\nmodel {\n";
 
-/// A container. `dir` is `None` for a service that has an image and no build, and for a
-/// root service (`root`).
+/// A container. `dir` is `None` for an image service and for a root service.
 #[derive(Default)]
 struct Cand {
     id: String,
     title: String,
     dir: Option<String>,
     image: Option<String>,
-    /// True for a service whose build context is the root of the repository.
     root: bool,
     sources: BTreeSet<String>,
 }
@@ -47,7 +45,6 @@ fn context(text: &str) -> Option<String> {
     (!text.contains([':', '$', '*', '&']) && sane(d)).then(|| d.to_string())
 }
 
-/// True for the build context `.` or `./`: the root of the repository.
 fn is_root(text: &str) -> bool {
     matches!(text, "." | "./")
 }
@@ -56,7 +53,6 @@ fn unquote(v: &str) -> &str {
     v.trim().trim_matches(['"', '\''])
 }
 
-/// The keys of a mapping that the draft reads. `None`: the mapping has no such key.
 #[derive(Clone, Default)]
 struct Keys {
     build: Option<String>,
@@ -65,25 +61,19 @@ struct Keys {
     deps: Option<Vec<String>>,
 }
 
-/// The lines of a compose file, and the lines that an alias can name.
 struct Reader<'a> {
     lines: Vec<(usize, &'a str)>,
-    /// For each name: the line of each `key: &name` that has a block mapping below it, in the
-    /// order of the file, and the count of the lines of that mapping.
+    /// For each name: the line and the size of each anchor mapping, in the order of the file.
     anchors: HashMap<&'a str, Vec<(usize, usize)>>,
-    /// The lines in the lists of `anchors`.
     anchored: HashSet<usize>,
-    /// The keys of an anchor mapping read at a level, with the lines that its merges counted.
     read: RefCell<HashMap<(usize, usize), (Keys, usize)>>,
 }
 
-/// A merge goes through at most 4 anchors.
 const MERGE_DEPTH: usize = 4;
 /// The work for 1 service: the count of lines of anchor mappings that the reader reads.
 const MERGE_LINES: usize = 10_000;
 
-/// The name of an anchor or an alias: the text after the mark up to a space, a comma or one of
-/// `[]{}`.
+/// The name of an anchor or an alias: the text after the mark, with no space, comma or `[]{}`.
 fn anchor_name(text: &str, mark: char) -> Option<&str> {
     let name = text.trim().strip_prefix(mark)?;
     (!name.is_empty() && !name.contains([' ', ',', '[', ']', '{', '}'])).then_some(name)
@@ -108,7 +98,6 @@ impl<'a> Reader<'a> {
                 .1
                 .split_once(':')
                 .and_then(|(_, v)| anchor_name(v, '&'));
-            // A block mapping: the next line is deeper, and it is no list item.
             let block = r
                 .lines
                 .get(i + 1)
@@ -129,7 +118,6 @@ impl<'a> Reader<'a> {
         self.lines[i + 1..].iter().take_while(below).count()
     }
 
-    /// The lines at the first indent below the line `i`.
     fn kids(&self, i: usize) -> Vec<usize> {
         let first = self.lines.get(i + 1).map(|l| l.0);
         (i + 1..i + 1 + self.span(i))
@@ -143,7 +131,6 @@ impl<'a> Reader<'a> {
             .map_or((t, ""), |(k, v)| (unquote(k), unquote(v)))
     }
 
-    /// The keys that the mapping with the lines `props` has of its own.
     fn own(&self, props: &[usize]) -> Keys {
         let mut keys = Keys::default();
         for &p in props {
@@ -181,8 +168,7 @@ impl<'a> Reader<'a> {
         keys
     }
 
-    /// The names in the value of the merge key on the line `m`: `*a`, `[*a, *b]` or a block
-    /// list, one at a time. An item that is no alias gives `None`. The outer `None`: no item.
+    /// The aliases of the merge key on the line `m`, one at a time. `None`: no alias.
     fn aliases(&self, m: usize) -> Option<Box<dyn Iterator<Item = Option<&'a str>> + '_>> {
         let v = self.kv(m).1;
         if v.is_empty() {
@@ -200,8 +186,7 @@ impl<'a> Reader<'a> {
         Some(Box::new(items.map(|i| anchor_name(i, '*'))))
     }
 
-    /// The keys of the anchor mapping on the line `at`. The reader keeps them, and a second read
-    /// counts the same lines as the first.
+    /// The keys of the anchor on the line `at`. A second read counts the same lines.
     fn anchor_keys(&self, at: usize, level: usize, work: &Cell<usize>) -> Option<Keys> {
         if let Some((keys, lines)) = self.read.borrow().get(&(at, level)) {
             work.set(work.get() + lines);
@@ -216,11 +201,9 @@ impl<'a> Reader<'a> {
         Some(keys)
     }
 
-    /// The keys of the mapping with the lines `props`, and the keys of the mappings that its
-    /// merge key names as defaults. `None`: the mapping gives nothing (it has `extends`, or its
-    /// merge key is not read).
-    /// `work` counts the lines of the anchor mappings that the reader reads for 1 service (a
-    /// mapping that it meets again counts again): above `MERGE_LINES`, the service gives nothing.
+    /// The keys of the mapping with the lines `props`, and the keys of its merged mappings as
+    /// defaults. `None`: the mapping gives nothing. `work` counts the lines of anchors read for
+    /// 1 service: above `MERGE_LINES`, the service gives nothing.
     fn keys(&self, props: &[usize], level: usize, work: &Cell<usize>) -> Option<Keys> {
         let key = |p: &usize, name: &str| self.kv(*p).0 == name;
         if props.iter().any(|p| key(p, "extends")) {
@@ -231,7 +214,6 @@ impl<'a> Reader<'a> {
         match merges[..] {
             [] => {}
             [m] if level < MERGE_DEPTH => {
-                // An alias names the last anchor before it.
                 for name in self.aliases(m)? {
                     let lines = self.anchors.get(name?)?;
                     let (at, size) = lines[lines.partition_point(|l| l.0 < m).checked_sub(1)?];
@@ -251,12 +233,9 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The services of a compose file. The reader takes the common forms: `build: <dir>`,
-/// `build:` with `context:`, `image:`, and `depends_on` as a list, as a map or as
-/// `[a, b]`. A merge key (`<<: *a`, `<<: [*a, *b]` or a block list) gives the keys `build`,
-/// `image` and `depends_on` of the anchors as defaults. A service line that has only an anchor
-/// (`web: &web`) is a service. A service in a flow map, a service with `extends` and a service
-/// with a merge key that the reader cannot follow give nothing.
+/// The services of a compose file. The reader takes `build`, `image` and `depends_on`, and the
+/// merge key `<<` with aliases. A service line with only an anchor is a service. A service in a
+/// flow map, with `extends` or with a merge key that the reader cannot follow gives nothing.
 fn compose(text: &str) -> Vec<Service> {
     let r = Reader::new(text);
     let Some(root) = r.lines.iter().position(|l| *l == (0, "services:")) else {
@@ -266,7 +245,6 @@ fn compose(text: &str) -> Vec<Service> {
     for s in r.kids(root) {
         let (name, rest) = r.kv(s);
         let simple = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-        // A line `web: &web` is a service, and it is the mapping of the anchor `web`.
         let anchored = r.anchored.contains(&s);
         if !(rest.is_empty() || anchored) || name.is_empty() || !name.chars().all(simple) {
             continue;
@@ -470,8 +448,7 @@ fn find(
     (cands, rels, nested)
 }
 
-/// The name of the repository: the last segment of a URL, with no final `/` and no `.git`.
-/// The URL can hold a user name and a token, so only this segment leaves the function.
+/// The name of the repository: the last segment of a URL. Only this segment leaves the function.
 fn repo_name(url: &str) -> Option<String> {
     let url = url.split(['?', '#']).next().unwrap_or("").trim();
     let path = match url.split_once("://") {
@@ -480,14 +457,11 @@ fn repo_name(url: &str) -> Option<String> {
     };
     let last = path.rsplit(['/', '\\']).find(|s| !s.is_empty())?;
     let name = last.strip_suffix(".git").unwrap_or(last);
-    // A name has no user name, token or host, and no text that an id or a title can hold badly.
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
     (!matches!(name, "" | "." | "..") && name.chars().all(plain)).then(|| name.to_string())
 }
 
-/// The name of the system: the name of the repository in the URL of the remote `origin`, else
-/// the folder of the main checkout (a worktree has the folder of its main checkout), else the
-/// folder of the root.
+/// The name of the system: the remote `origin`, else the main checkout, else the root folder.
 fn system_name(repo: &Repo) -> String {
     let main = || {
         let common = repo.git.common_dir()?;

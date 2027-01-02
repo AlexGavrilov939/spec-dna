@@ -312,8 +312,7 @@ impl Git {
         (!url.is_empty()).then_some(url)
     }
 
-    /// The common git folder as an absolute path. A worktree shares it with its main
-    /// checkout. `None`: git cannot tell.
+    /// The common git folder, as a path. A worktree shares it with its main checkout.
     pub fn common_dir(&self) -> Option<PathBuf> {
         let out = self.run(&["rev-parse", "--git-common-dir"]).ok()?;
         let path = PathBuf::from(String::from_utf8_lossy(&out).trim_end_matches('\n'));

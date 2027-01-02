@@ -101,8 +101,7 @@ impl Pass {
     }
 }
 
-/// The path of the script of `[system] command`, from the root. A value with no `/` names no
-/// file. An absolute path counts only inside the root.
+/// The path of the script of `[system] command`. A value with no `/` names no file.
 fn script_path(value: &str, root: &Path) -> Option<String> {
     if !value.contains('/') {
         return None;
@@ -143,7 +142,6 @@ fn owner_findings(
     }
     let files = repo.git.ls_files().map_err(Fatal::Io)?;
     let m = model.matcher();
-    // The runner script is code that the model may leave out. A value with no `/` is a name.
     let script = sys
         .command
         .as_deref()
