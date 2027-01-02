@@ -1309,3 +1309,89 @@ fn rule_3_the_names_that_the_page_describes_count_as_it_says() {
     assert!(lines[0].contains("`main.go`"), "{lines:?}");
     assert!(lines[1].contains("`hidden/.hidden.rs`"), "{lines:?}");
 }
+
+// Change `system-draft-services` (ADR 0065, section 3): the runner script.
+
+/// The lines of SD653 for a tree with the key `command` and the tracked files `files`. The
+/// model owns none of these files.
+fn script_lines(command: &str, files: &[&str]) -> Vec<String> {
+    let extra = format!("command = \"{command}\"\n");
+    with_files(&extra, files).lines_of("SD653")
+}
+
+#[test]
+fn rule_4_the_script_of_the_key_command_is_no_code_with_no_owner() {
+    let lines = script_lines("scripts/likec4.sh", &["scripts/likec4.sh", "other/x.py"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 code file in `other`: `other/x.py`;"),
+        "{lines:?}"
+    );
+    // With no other file, no finding remains.
+    let lines = script_lines("scripts/likec4.sh", &["scripts/likec4.sh"]);
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn rule_4_a_leading_dot_slash_of_the_value_is_ignored() {
+    for command in ["./scripts/likec4.sh", "././scripts/likec4.sh"] {
+        let lines = script_lines(command, &["scripts/likec4.sh"]);
+        assert!(lines.is_empty(), "{command}: {lines:?}");
+    }
+}
+
+#[test]
+fn rule_4_another_shell_file_in_the_same_folder_is_still_reported() {
+    let lines = script_lines(
+        "scripts/likec4.sh",
+        &["scripts/likec4.sh", "scripts/other.sh"],
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("1 code file in `scripts`: `scripts/other.sh`;"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_value_with_no_slash_names_no_file() {
+    let lines = script_lines("likec4.sh", &["likec4.sh"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("at the root of the repository: `likec4.sh`"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn rule_4_a_script_that_no_tracked_file_has_changes_nothing() {
+    let lines = script_lines("scripts/missing.sh", &["other/x.py"]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`other/x.py`"), "{lines:?}");
+}
+
+#[test]
+fn rule_4_a_script_that_a_path_of_the_model_owns_still_counts_for_its_element() {
+    // `tools/**` owns the script, so SD655 does not report the element `tools` as empty
+    // even when the script is the only file of the element.
+    let extra = "command = \"tools/run.sh\"\n";
+    let els = [
+        el("shop", None),
+        el("tools", Some("[\"tools/run.sh\"]")),
+        el("api", Some("[\"src/api/**\"]")),
+    ];
+    let table = format!("{TABLE}{extra}");
+    let t = bare("standard", &table, &body(&els));
+    for p in ["tools/run.sh", "other/x.py"] {
+        t.repo.write(p, "x\n");
+    }
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("more");
+    t.build();
+    assert!(t.lines_of("SD655").is_empty(), "{:?}", t.lines(&[]));
+    let lines = t.lines_of("SD653");
+    assert!(
+        lines.iter().all(|l| !l.contains("tools/run.sh")),
+        "{lines:?}"
+    );
+}
