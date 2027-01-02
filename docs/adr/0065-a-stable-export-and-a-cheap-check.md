@@ -33,7 +33,7 @@ A build in any folder of the same sources gives the same export and the same sta
 
 ### 2. A cheap check before a merge
 
-`spec-dna system build --check --base <rev>` reads the export and the stamp as `--check` does. Then it compares these with their state at `<rev>`: the files of the model (each file below the folder of the model, because LikeC4 reads more than its sources), the export, the stamp, the table `[system]` and the script that `[system] command` names, if the value has a `/`. If all are equal, it does not start LikeC4. It prints that it skipped and why, and it exits with 0. If one is different, or `<rev>` cannot be read, it runs the whole check and prints which item differed.
+`spec-dna system build --check --base <rev>` reads the export and the stamp as `--check` does. Then it compares these with their state at `<rev>`: the sources of the model, the export, the stamp, the table `[system]` and the script that `[system] command` names, if the value has a `/`. If all are equal, it does not start LikeC4. It prints that it skipped and why, and it exits with 0. If one is different, or `<rev>` cannot be read, it runs the whole check and prints which item differed.
 
 The skip assumes that `<rev>` itself passed the whole check. The docs say so. A hand edit of the export, also with a new stamp, differs from `<rev>`, so the whole check runs and fails. The skip does not compare the program that the script starts, the version of Node or the variable `SPEC_DNA_LIKEC4`.
 
@@ -67,3 +67,18 @@ The skip assumes that `<rev>` itself passed the whole check. The docs say so. A 
 - Limit: the skip is as safe as the check of the base. A base that never passed the check makes the skip false.
 - Limit: LikeC4 1.62.0 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model. It gives a view with no name an id that depends on the folder. It puts a key of only digits first in an object. Such an export still depends on the folder, as in 0.12.1, and so does the id of a relation that has such a link.
 - Limit: the ids are stable for 1 version of LikeC4. Another version can put a relation id in another place of the export. The build warns then, and it writes the export of LikeC4.
+
+## Amendments
+
+### 2027-01-02: the files of the model
+
+Status: accepted under the owner's word of 2027-01-02.
+
+The check of section 2 found that LikeC4 reads more than the sources that the stamp hashes. It also reads the files of its configuration (such as `.likec4rc` and `likec4.config.mjs`), any other file below the folder of the model, and the files that a configuration names with `include` or `extends`. An edit of one of them gave a skip that the whole check would fail. This rule applies in place of "the sources of the model" in section 2:
+
+- The item "the files of the model" is each file below the folder of the model, not only a source. The files of the commit and the files on the disk, also a file that git ignores, must be equal.
+- A symbolic link or a submodule below the folder makes the item differ.
+- A configuration file of LikeC4 (a file whose name starts with `likec4.config` or `.likec4`) makes the item differ if it is a script, because a script can import a file outside the folder. It also makes the item differ if its text has `include`, `extends` or a backslash, because LikeC4 can then read a file outside the folder.
+- The executable bit of the script is part of the item of the script.
+
+The stamp and SD651 still hash only the sources, as in 0.12.1. A file outside the folder that LikeC4 reads in another way is not compared. This is a limit.
