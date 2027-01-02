@@ -821,24 +821,39 @@ fn disk_files(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> Optio
     Some(())
 }
 
-/// True for a configuration file of LikeC4 that can make LikeC4 read files
-/// outside the folder, so the skip must not trust it. A configuration file has
-/// a name that starts with `likec4.config` or `.likec4`. A script (any
-/// extension but `.json` and `.jsonc`, and any name but `.likec4rc`) can import
-/// a module, so it always counts. A JSON file counts if it has the text
-/// `include` or `extends` (either can read a file outside the folder), or a
-/// backslash, which can spell one of them.
+/// The keys of a LikeC4 configuration that make LikeC4 read no file outside
+/// the model folder.
+const SAFE_KEYS: [&str; 6] = [
+    "$schema",
+    "name",
+    "title",
+    "contactPerson",
+    "exclude",
+    "implicitViews",
+];
+
+/// True for a configuration file of LikeC4 that the skip cannot trust. A
+/// configuration file has a name that starts with `likec4.config` or `.likec4`
+/// (lower case). It is safe only if its name is JSON-like (`.json` or
+/// `.likec4rc`), its text is valid JSON, and its top level is an object whose
+/// keys are all in `SAFE_KEYS`. Any other file, such as a script, a file with
+/// comments or a file with another key, can make LikeC4 read a file outside the
+/// folder, so it counts.
 fn needs_run(path: &str, bytes: &[u8]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
     if !(name.starts_with("likec4.config") || name.starts_with(".likec4")) {
         return false;
     }
-    let json = name == ".likec4rc" || name.ends_with(".json") || name.ends_with(".jsonc");
-    let has = |text: &[u8]| {
-        let lower: Vec<u8> = bytes.to_ascii_lowercase();
-        lower.windows(text.len()).any(|w| w == text)
-    };
-    !json || has(b"include") || has(b"extends") || bytes.contains(&b'\\')
+    if name != ".likec4rc" && !name.ends_with(".json") {
+        return true;
+    }
+    let parsed = std::str::from_utf8(bytes)
+        .map_err(|_| ())
+        .and_then(|t| json::parse(t).map_err(|_| ()));
+    match parsed {
+        Ok(Value::Obj(fields)) => fields.iter().any(|(k, _)| !SAFE_KEYS.contains(&k.as_str())),
+        _ => true,
+    }
 }
 
 /// True if the file has an execute permission (unix).

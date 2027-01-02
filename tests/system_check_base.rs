@@ -525,59 +525,90 @@ fn rule_3_a_link_in_the_model_folder_runs_likec4() {
 }
 
 #[test]
-fn rule_3_a_json_configuration_with_include_runs_likec4() {
+fn rule_3_a_configuration_that_is_not_safe_runs_likec4() {
     for (path, text) in [
+        // A key that can make LikeC4 read a file outside the folder.
         (
             "docs/system/likec4.config.json",
             "{\"include\":{\"paths\":[]}}\n",
         ),
-        (
-            "docs/system/.likec4.config.json",
-            "{\"include\":{\"paths\":[\"../../shared\"]}}\n",
-        ),
+        ("docs/system/.likec4.config.json", "{\"include\":1}\n"),
         ("docs/system/LIKEC4.config.JSON", "{\"Include\": 1}\n"),
-        (
-            "docs/system/likec4.config.jsonc",
-            "// c\n{\"include\": 1}\n",
-        ),
         ("docs/system/.likec4rc", "{\"include\": 1}\n"),
-        // The escape \u0069 spells the letter i.
-        (
-            "docs/system/likec4.config.json",
-            "{\"\\u0069nclude\":{\"paths\":[]}}\n",
-        ),
-        // The escapes of JSON5 spell the letter i too.
-        (
-            "docs/system/likec4.config.json",
-            "{\"\\x69nclude\":{\"paths\":[]}}\n",
-        ),
-        // A file outside the folder can change the configuration.
         (
             "docs/system/likec4.config.json",
             "{\"extends\":\"../../shared/theme.json\"}\n",
         ),
-        (
-            "docs/system/.likec4.config.json",
-            "{\"EXTENDS\":\"../../shared/theme.json\"}\n",
-        ),
+        ("docs/system/.likec4.config.json", "{\"EXTENDS\":\"x\"}\n"),
         (
             "docs/system/.likec4rc",
             "{\"extends\":\"../../shared/theme.json\"}\n",
         ),
-        ("docs/system/likec4.config.jsonc", "{\"name\":\"a\\nb\"}\n"),
+        (
+            "docs/system/likec4.config.json",
+            "{\"imports\":[\"../../shared\"]}\n",
+        ),
+        ("docs/system/likec4.config.json", "{\"styles\":{}}\n"),
+        // A key that is not known may do the same.
+        (
+            "docs/system/likec4.config.json",
+            "{\"name\":\"a\",\"madeUp\":1}\n",
+        ),
+        // A key with an escape counts as the name that it decodes to.
+        (
+            "docs/system/likec4.config.json",
+            "{\"\\u0069nclude\":{\"paths\":[]}}\n",
+        ),
+        // The escapes of JSON5 are no JSON.
+        ("docs/system/likec4.config.json", "{\"\\x69nclude\":1}\n"),
+        // Text that is not valid JSON.
+        ("docs/system/likec4.config.json", "{\"name\":\"a\",}\n"),
+        ("docs/system/likec4.config.json", "{\"name\":\"a\"\n"),
+        ("docs/system/likec4.config.json", "{\"name\":\"a\"} // c\n"),
+        ("docs/system/likec4.config.json", "\n"),
+        ("docs/system/.likec4rc", "{name: 'a'}\n"),
+        // The name `.jsonc` is no safe name, also with safe keys.
+        ("docs/system/likec4.config.jsonc", "{\"name\":\"a\"}\n"),
+        (
+            "docs/system/.likec4.config.jsonc",
+            "// c\n{\"name\":\"a\"}\n",
+        ),
+        // A top level that is no object.
+        ("docs/system/likec4.config.json", "[]\n"),
+        ("docs/system/likec4.config.json", "\"name\"\n"),
+        ("docs/system/.likec4rc", "1\n"),
+        ("docs/system/likec4.config.json", "null\n"),
     ] {
         let t = tree_with(TABLE, false, &[(path, text)]);
         let (code, err) = t.runs("HEAD", "a file of the model");
-        assert_eq!(code, 0, "{path}: {err}");
+        assert_eq!(code, 0, "{path} {text}: {err}");
+        // The same file in the working tree only. The file `likec4.config.json` is
+        // a source, so a new one makes the stamp stale (rule 2): it has no such case.
+        if !path.ends_with("/likec4.config.json") {
+            let u = tree();
+            u.repo.write(path, text);
+            let (code, err) = u.runs("HEAD", "a file of the model");
+            assert_eq!(code, 0, "{path} {text}: {err}");
+        }
     }
 }
 
 #[test]
-fn rule_3_a_json_configuration_with_no_include_skips() {
+fn rule_3_a_configuration_with_only_safe_keys_skips() {
+    let all = "{\"$schema\":\"x\",\"name\":\"a\\nb\",\"title\":\"t\",\"contactPerson\":\"p\",\"exclude\":[\"**/drafts/**\"],\"implicitViews\":true}\n";
     for (path, text) in [
         ("docs/system/likec4.config.json", "{\"name\":\"x\"}\n"),
         ("docs/system/.likec4.config.json", "{\"name\":\"x\"}\n"),
         ("docs/system/.likec4rc", "{\"name\":\"x\"}\n"),
+        ("docs/system/LIKEC4.config.JSON", "{\"name\":\"x\"}\n"),
+        ("docs/system/likec4.config.json", "{}\n"),
+        (
+            "docs/system/likec4.config.json",
+            "{\"name\":\"a\",\"name\":\"b\"}\n",
+        ),
+        ("docs/system/likec4.config.json", all),
+        // A key that is written with an escape, and decodes to a safe name.
+        ("docs/system/likec4.config.json", "{\"\\u006eame\":\"x\"}\n"),
     ] {
         let t = tree_with(TABLE, false, &[(path, text)]);
         t.skips("HEAD", path);
@@ -594,7 +625,7 @@ fn rule_3_a_configuration_script_always_runs_likec4() {
         "docs/system/likec4.config.mts",
         "docs/system/.likec4.config.js",
     ] {
-        // The script has no text `include`: it can import a module outside the folder.
+        // A script can import a module outside the folder, also with no key `include`.
         let t = tree_with(
             TABLE,
             false,
