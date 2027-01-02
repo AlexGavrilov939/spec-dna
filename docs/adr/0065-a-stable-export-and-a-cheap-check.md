@@ -16,7 +16,7 @@ Status: accepted under the owner's word of 2027-01-02.
 
 Runs of LikeC4 1.62.0 gave these facts about the export:
 
-- The same sources in 3 folders give 3 exports that differ only in the ids of the relations: the keys of the objects `relations` and `deployments.relations`, the field `id` of each relation and the lists `relations` of the edges of each view. The ids of the edges, the nodes and the views are the same.
+- The same sources in 3 folders give 3 exports that differ only in the ids of the relations: the keys of the objects `relations` and `deployments.relations`, the field `id` of each relation and the lists `relations` of the edges of each view. The ids of the edges, the nodes and the views are the same, for a model in which each view has a name (see "Consequences").
 - The order of the relations in the object is the order of the sources, except that a key of only digits comes first. So the order can differ between folders.
 
 ## Decision Outcome
