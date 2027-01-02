@@ -545,13 +545,13 @@ The exit codes are:
 
 ### The relation ids
 
-With LikeC4 1.62.0, the same sources in another folder give other relation ids. The folder can be deeper, it can have a space or another name, or it can be a git worktree. The export differs in these ids only. Step 7 replaces them, so a build of the same sources in any folder gives the same export and the same stamp.
+With LikeC4 1.62.0, the same sources in another folder give other relation ids. The folder can be deeper, it can have a space or another name, or it can be a git worktree. The export differs in these ids only. Step 7 replaces them, so a build of the same sources in any folder gives the same export and the same stamp. LikeC4 writes an absolute path into the export for a local icon and for a link that leaves the folder of the model. Such a path depends on the folder, as in 0.12.1. The bytes of such an export, and the id of a relation that has such a link, still depend on the folder.
 
 The new id is the letter `r` and the first 16 hexadecimal digits of the SHA-256 of the text of the relation without its field `id`. The text has no space, and its keys keep the order of the export. If 2 or more relations have the same text, the hash also takes a line break and the number of the relation among them, counted from 0 in the order of the export. The command treats the relations of the model and the relations of the deployment in the same way.
 
 The command replaces an id in these places and nowhere else: the key and the field `id` of each relation in the objects `relations` and `deployments.relations`, and each entry of the lists `relations` of the edges of the views. All other bytes stay as LikeC4 wrote them.
 
-If the id of a relation is also in another place of the export, the command cannot know what that place means. It then writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. It does the same if the field `id` of a relation differs from its key.
+If the id of a relation is also in another place of the export, the command cannot know what that place means. It then writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. It does the same if the field `id` of a relation differs from its key, or if a relation is not an object. The line of `upgrade` stays after such a build.
 
 The ids are stable for 1 version of LikeC4. An export of 0.12.1 has other ids. `check` and `system build --check` do not read the ids, so that export stays fresh until the next `system build`. `spec-dna upgrade` says this in 1 line ([Upgrade spec-dna](guides/upgrade.md#the-steps)).
 

@@ -10,7 +10,7 @@ This page lets you move a project to a new version of spec-dna, and keep a branc
 4. Run `spec-dna upgrade --pin-file ../spec-dna-pin.toml`. It moves the pin and the sums in `spec-dna.toml` to the new version. It also writes the adapters and the harness files of the new version, and it keeps a harness file that you edited.
 5. Run `spec-dna check`. Commit the result.
 
-If `[system] tracked` is `true` and the committed export has a relation id that is not the letter `r` and 16 hexadecimal digits, `upgrade` prints 1 line on the standard error. The line says that the next `spec-dna system build` rewrites the relation ids of the export. `upgrade` changes no export. Run the build, and commit the export and its stamp.
+If `[system] tracked` is `true` and the committed export has a relation id that is not the letter `r` and 16 hexadecimal digits, `upgrade` prints 1 line on the standard error. The line says that the next `spec-dna system build` rewrites the relation ids of the export. `upgrade` changes no export. Run the build, and commit the export and its stamp. If the build warns that it keeps the ids of LikeC4, the line stays.
 
 A project with no table `[spec-dna-sha256]` needs no `--pin-file`. With the flag, `upgrade` adds the table.
 

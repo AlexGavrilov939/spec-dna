@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A stable export of the system model: spec
 
@@ -11,13 +11,13 @@ Rule 1 (the ids): `system build` gives each relation of the export an id that de
 
 Rule 2 (the places): the build replaces the id in 4 places and nowhere else: the key of each relation in the object `relations` and in the object `relations` of `deployments`, the field `id` of each of these relations, and each entry of the list `relations` of each edge of each view. The order of all keys and all lists, and all other bytes, stay as LikeC4 wrote them. The stamp is the stamp of the bytes that the build writes.
 
-Rule 3 (the same bytes): a build of the same sources gives the same export and the same stamp in each of these places: a folder that is deeper, a folder with a space in its name, a folder with another name, a symbolic link to the tree, and a git worktree of the repository. This holds for the model of the tests, which has relations with the same text, a dynamic view and a view that is in a folder.
+Rule 3 (the same bytes): for a model with no local icon and no relative link that leaves the folder of the model (LikeC4 writes an absolute path for these), a build of the same sources gives the same export and the same stamp in each of these places: a folder that is deeper, a folder with a space in its name, a folder with another name, a symbolic link to the tree, and a git worktree of the repository. This holds for the model of the tests, which has relations with the same text, a dynamic view and a view that is in a folder.
 
-Rule 4 (no other place): if the id of a relation is also a key or a value in another place of the export, the build writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. The export is then as in 0.12.1.
+Rule 4 (no other place): if the id of a relation is also a key or a value in another place of the export, or if the field `id` of a relation differs from its key, or if a relation is not an object, the build writes the export of LikeC4 as it is, prints 1 warning on the standard error that starts with `spec-dna: warning:` and names the id, and exits with 0. The export is then as in 0.12.1.
 
 Rule 5 (an old export): an export with other ids stays fresh for `check` and for `system build --check`. They do not read the ids. `system build` on the same sources rewrites it, and a second build writes the same bytes.
 
-Rule 6 (upgrade): `spec-dna upgrade` prints 1 line on the standard error that names the export and says that the next `system build` rewrites its relation ids, if these 3 are true: the table `[system]` has `tracked = true`, the export is a file in the tree, and 1 relation of it has an id that is not the letter `r` and 16 hexadecimal digits. The line changes no file, and a second run of `upgrade` gives the same line until the build. A tree with no table `[system]` gets no line.
+Rule 6 (upgrade): `spec-dna upgrade` prints 1 line on the standard error that names the export and says that the next `system build` rewrites its relation ids, if these 3 are true: the table `[system]` has `tracked = true`, the export is a file in the tree, and 1 relation of it has an id that is not the letter `r` and 16 hexadecimal digits. The line changes no file, and a second run of `upgrade` gives the same line until a build that writes new ids. A build that warns by rule 4 keeps the old ids, so the line stays. A tree with no table `[system]` gets no line.
 
 Rule 7 (no other change): a tree with no table `[system]` gives the same output and the same exit codes as in 0.12.1. `system build --json` and `--check` give the same output as in 0.12.1 for the same export.
 
