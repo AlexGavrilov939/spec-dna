@@ -1,5 +1,5 @@
 ---
-status: approved
+status: draft
 ---
 # A cheap check before a merge: plan
 
