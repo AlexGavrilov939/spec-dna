@@ -305,7 +305,7 @@ the script that [system] command names (only if the value has a /). The first
 item also differs if a symbolic link or a submodule is below the folder, if
 the folder has a configuration script (a file named likec4.config* or
 .likec4*, not .json, .jsonc or .likec4rc), or if a JSON configuration has the
-text include or the characters \\u: LikeC4 can then read a file outside the
+text include or extends or a backslash: LikeC4 can then read a file outside the
 folder. If all 5 are equal, it
 does not start LikeC4, it writes no file, it prints 1 line and it exits with 0.
 This is safe only if <rev> passed `system build --check`. If 1 item differs, or

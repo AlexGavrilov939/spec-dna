@@ -546,6 +546,25 @@ fn rule_3_a_json_configuration_with_include_runs_likec4() {
             "docs/system/likec4.config.json",
             "{\"\\u0069nclude\":{\"paths\":[]}}\n",
         ),
+        // The escapes of JSON5 spell the letter i too.
+        (
+            "docs/system/likec4.config.json",
+            "{\"\\x69nclude\":{\"paths\":[]}}\n",
+        ),
+        // A file outside the folder can change the configuration.
+        (
+            "docs/system/likec4.config.json",
+            "{\"extends\":\"../../shared/theme.json\"}\n",
+        ),
+        (
+            "docs/system/.likec4.config.json",
+            "{\"EXTENDS\":\"../../shared/theme.json\"}\n",
+        ),
+        (
+            "docs/system/.likec4rc",
+            "{\"extends\":\"../../shared/theme.json\"}\n",
+        ),
+        ("docs/system/likec4.config.jsonc", "{\"name\":\"a\\nb\"}\n"),
     ] {
         let t = tree_with(TABLE, false, &[(path, text)]);
         let (code, err) = t.runs("HEAD", "a file of the model");
@@ -775,6 +794,53 @@ fn rule_3_the_real_likec4_reads_a_file_outside_the_folder_through_a_configuratio
         assert!(!out.contains("skipped"), "{path}: {out}");
         let note = format!("{NOTE}a file of the model differs");
         assert!(err.starts_with(&note), "{path}: {err}");
+    }
+}
+
+#[test]
+fn rule_3_the_real_likec4_drops_a_configuration_whose_extended_file_is_gone() {
+    let Some(real) = std::env::var_os("SPEC_DNA_TEST_LIKEC4") else {
+        eprintln!("skipped: SPEC_DNA_TEST_LIKEC4 names no LikeC4 executable");
+        return;
+    };
+    let real = real.to_str().unwrap().to_string();
+    let theme_config =
+        "{\"extends\": \"../../shared/theme.json\", \"exclude\": [\"**/drafts/**\"]}\n";
+    for path in ["docs/system/likec4.config.json", "docs/system/.likec4rc"] {
+        let r = Repo::with_config(&config(TABLE));
+        r.write("docs/system/model.c4", REAL_MODEL);
+        r.write(
+            "docs/system/drafts/draft.c4",
+            "model {\n  draft = system 'Draft'\n}\n",
+        );
+        r.write(path, theme_config);
+        r.write("shared/theme.json", "{}\n");
+        r.commit("base");
+        let run = |args: &[&str]| r.run_env(args, &[("SPEC_DNA_LIKEC4", &real)], &[]);
+        let (code, out, err) = run(&["system", "build"]);
+        assert_eq!(code, 0, "{path}: {out}{err}");
+        assert!(
+            !r.read(EXPORT).contains("draft"),
+            "{path}: exclude did not apply"
+        );
+        r.commit("built");
+        // The theme is renamed: LikeC4 drops the whole configuration, so `exclude` is gone.
+        r.git(&["mv", "shared/theme.json", "shared/theme2.json"]);
+        let (code, _, err) = run(&["system", "build", "--check"]);
+        assert_eq!(code, 1, "{path}: the whole check must fail: {err}");
+        assert!(err.contains("draft"), "{path}: {err}");
+        let (code, out, err) = run(&["system", "build", "--check", "--base", "HEAD"]);
+        assert_eq!(code, 1, "{path}: {out}{err}");
+        assert!(!out.contains("skipped"), "{path}: {out}");
+        assert!(
+            err.starts_with(&format!("{NOTE}a file of the model differs")),
+            "{path}: {err}"
+        );
+        // The same, with the rename in a commit.
+        r.commit("rename the theme");
+        let (code, out, err) = run(&["system", "build", "--check", "--base", "HEAD~1"]);
+        assert_eq!(code, 1, "{path}: {out}{err}");
+        assert!(!out.contains("skipped"), "{path}: {out}");
     }
 }
 

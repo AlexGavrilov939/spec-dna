@@ -826,7 +826,8 @@ fn disk_files(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> Optio
 /// a name that starts with `likec4.config` or `.likec4`. A script (any
 /// extension but `.json` and `.jsonc`, and any name but `.likec4rc`) can import
 /// a module, so it always counts. A JSON file counts if it has the text
-/// `include` or the characters `\u`, which can spell it.
+/// `include` or `extends` (either can read a file outside the folder), or a
+/// backslash, which can spell one of them.
 fn needs_run(path: &str, bytes: &[u8]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
     if !(name.starts_with("likec4.config") || name.starts_with(".likec4")) {
@@ -837,7 +838,7 @@ fn needs_run(path: &str, bytes: &[u8]) -> bool {
         let lower: Vec<u8> = bytes.to_ascii_lowercase();
         lower.windows(text.len()).any(|w| w == text)
     };
-    !json || has(b"include") || has(b"\\u")
+    !json || has(b"include") || has(b"extends") || bytes.contains(&b'\\')
 }
 
 /// True if the file has an execute permission (unix).
