@@ -3481,7 +3481,7 @@ A service can have the key `<<` with 1 alias (`<<: *base`), a list of aliases (`
 - For a list of aliases, the first alias wins over the next ones.
 - A mapping can have a merge key too. The reader follows at most 4 anchors in a chain. A key of the mapping wins over a key that it merges.
 
-The work for 1 service is bounded: the reader counts each alias that it resolves, and a service that needs more than 1000 of them gives nothing. A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
+The work for 1 service is bounded: the reader counts each line of an anchor mapping that it reads (a mapping that it meets again counts again), and a service that needs more than 10000 lines gives nothing. A service that merges a name with no anchor, a scalar or a list, an anchor that loops, a chain of more than 4 anchors, or 2 merge keys in 1 service gives no candidate and no comment, as a service with `extends` does. A service line that has only an anchor (`web: &web`) is a service: the reader reads its keys as for any service, and it is also the mapping of the anchor. A line `key: &name` on another key, such as `x-base` or a key below `volumes`, only gives defaults and is no service. A service line with an anchor and another value (`web: &web {build: ./web}`) is not read.
 
 ### The draft
 
@@ -3574,8 +3574,13 @@ These limits stay:
 
 - Two compose files in the root can have a service with the same name. A `depends_on` then goes to the first service of that name, so a comment can name the wrong element.
 - The reader of a `Cargo.toml` takes the text of a line up to the first `#`, so a path with a `#` in it is not read right.
-- Two compose files in the root can have a service of the same name, and the later file can have `build: .` for it. The command does not merge them. The later service is a root container of its own: it gets the next free id (for example `web_2`) and the same title, and its `depends_on` and the `depends_on` that name it go to that container.
+- Two compose files in the root can have a service of the same name, and the command does not merge them. What happens depends on the first service (the files are read in the order `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`) and on the later one:
+  - An earlier service with a directory and a later root service (`build: .`), or the reverse: the draft has 2 containers with the same title. The second one gets the id `<name>_2`, and the `depends_on` of the root service go to it.
+  - An earlier service with an image only and a later root service: the draft has 1 container, with the image comment. The root service gives nothing, so its `depends_on` is lost.
+  - An earlier root service and a later service with an image only: the draft has 1 container, the root one. The image comment is not there.
 - The name of the system comes from the git configuration that git reads for the repository. A `remote.origin.url` in the global or the system configuration names the system too. If the repository has a separate git folder (`git init --separate-git-dir`) that is named `.git`, the system gets the name of the folder that holds it. A separate git folder with another name gives the name of the folder of the root.
+- A merge list written on 2 lines (`<<: [*a` and then `, *b]`) gives only the first alias. The reader takes 1 line for the key, so it drops the second alias, and it prints no message.
+- The reader keeps the draft in memory. A compose file with thousands of services that each merge thousands of `depends_on` entries gives a very large draft and needs much memory. The limit of 10000 lines bounds the time to read a service, and not the size of the draft.
 
 ## import
 

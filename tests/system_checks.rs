@@ -1448,3 +1448,33 @@ fn rule_4_an_absolute_path_inside_the_root_counts_and_another_does_not() {
         assert_eq!(lines.is_empty(), skipped, "{command}: {lines:?}");
     }
 }
+
+#[test]
+fn rule_4_an_absolute_path_to_a_link_skips_the_file_that_the_link_names_and_not_the_link() {
+    let t = bare("standard", TABLE, &model());
+    t.repo.write("real/x.sh", "x\n");
+    std::fs::create_dir_all(t.repo.dir.join("scripts")).unwrap();
+    std::os::unix::fs::symlink("../real/x.sh", t.repo.dir.join("scripts/run.sh")).unwrap();
+    let command = t.repo.dir.join("scripts/run.sh").display().to_string();
+    let extra = format!("{TABLE}command = \"{command}\"\n");
+    let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+    t.repo.write("spec-dna.toml", &text);
+    t.repo.git(&["add", "-A"]);
+    t.repo.commit("link");
+    t.build();
+    // The absolute path is resolved, so the file `real/x.sh` is skipped and the link is not.
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`scripts/run.sh`"), "{lines:?}");
+    assert!(!lines[0].contains("real/x.sh"), "{lines:?}");
+    // A relative path is not resolved: the link itself is skipped.
+    let extra = format!("{TABLE}command = \"scripts/run.sh\"\n");
+    let text = format!("spec-dna = \"{VERSION}\"\n{}", config("standard", &extra));
+    t.repo.write("spec-dna.toml", &text);
+    t.repo.commit("relative");
+    t.build();
+    let lines = t.lines_of("SD653");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("`real/x.sh`"), "{lines:?}");
+    assert!(!lines[0].contains("scripts/run.sh"), "{lines:?}");
+}

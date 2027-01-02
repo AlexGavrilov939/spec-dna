@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::json::{self, Obj, Value};
 use crate::repo::{Fatal, Repo};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 const MANIFESTS: &str = "package.json Cargo.toml go.mod pyproject.toml pom.xml build.gradle build.gradle.kts composer.json Gemfile Dockerfile";
@@ -57,7 +57,7 @@ fn unquote(v: &str) -> &str {
 }
 
 /// The keys of a mapping that the draft reads. `None`: the mapping has no such key.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Keys {
     build: Option<String>,
     /// `Some(None)`: the key is there, and its value is not read.
@@ -68,17 +68,19 @@ struct Keys {
 /// The lines of a compose file, and the lines that an alias can name.
 struct Reader<'a> {
     lines: Vec<(usize, &'a str)>,
-    /// For each name: the lines of the `key: &name` that have a block mapping below them, in
-    /// the order of the file.
-    anchors: HashMap<&'a str, Vec<usize>>,
+    /// For each name: the line of each `key: &name` that has a block mapping below it, in the
+    /// order of the file, and the count of the lines of that mapping.
+    anchors: HashMap<&'a str, Vec<(usize, usize)>>,
     /// The lines in the lists of `anchors`.
     anchored: HashSet<usize>,
+    /// The keys of an anchor mapping read at a level, with the lines that its merges counted.
+    read: RefCell<HashMap<(usize, usize), (Keys, usize)>>,
 }
 
 /// A merge goes through at most 4 anchors.
 const MERGE_DEPTH: usize = 4;
-/// The work for 1 service: the count of aliases that the reader resolves.
-const MERGE_WORK: usize = 1000;
+/// The work for 1 service: the count of lines of anchor mappings that the reader reads.
+const MERGE_LINES: usize = 10_000;
 
 /// The name of an anchor or an alias: the text after the mark up to a space, a comma or one of
 /// `[]{}`.
@@ -99,6 +101,7 @@ impl<'a> Reader<'a> {
             lines,
             anchors: HashMap::new(),
             anchored: HashSet::new(),
+            read: RefCell::default(),
         };
         for i in 0..r.lines.len() {
             let name = r.lines[i]
@@ -111,24 +114,26 @@ impl<'a> Reader<'a> {
                 .get(i + 1)
                 .is_some_and(|n| n.0 > r.lines[i].0 && !n.1.starts_with("- "));
             if let (Some(name), true) = (name, block) {
-                r.anchors.entry(name).or_default().push(i);
+                let lines = r.span(i);
+                r.anchors.entry(name).or_default().push((i, lines));
                 r.anchored.insert(i);
             }
         }
         r
     }
 
-    /// The lines at the first indent below the line `i`. A list can have the indent of its key.
+    /// The count of the lines below the line `i`. A list can have the indent of its key.
+    fn span(&self, i: usize) -> usize {
+        let (indent, _) = self.lines[i];
+        let below = |l: &&(usize, &str)| l.0 > indent || (l.0 == indent && l.1.starts_with("- "));
+        self.lines[i + 1..].iter().take_while(below).count()
+    }
+
+    /// The lines at the first indent below the line `i`.
     fn kids(&self, i: usize) -> Vec<usize> {
-        let lines = &self.lines;
-        let below =
-            |l: &(usize, &str)| l.0 > lines[i].0 || (l.0 == lines[i].0 && l.1.starts_with("- "));
-        let first = lines.get(i + 1).map(|l| l.0);
-        (i + 1..)
-            .zip(&lines[i + 1..])
-            .take_while(|(_, l)| below(l))
-            .filter(|(_, l)| Some(l.0) == first)
-            .map(|(j, _)| j)
+        let first = self.lines.get(i + 1).map(|l| l.0);
+        (i + 1..i + 1 + self.span(i))
+            .filter(|&j| Some(self.lines[j].0) == first)
             .collect()
     }
 
@@ -177,28 +182,45 @@ impl<'a> Reader<'a> {
     }
 
     /// The names in the value of the merge key on the line `m`: `*a`, `[*a, *b]` or a block
-    /// list. `None` for any other value.
-    fn aliases(&self, m: usize) -> Option<Vec<&'a str>> {
+    /// list, one at a time. An item that is no alias gives `None`. The outer `None`: no item.
+    fn aliases(&self, m: usize) -> Option<Box<dyn Iterator<Item = Option<&'a str>> + '_>> {
         let v = self.kv(m).1;
-        let items: Vec<&'a str> = if v.is_empty() {
+        if v.is_empty() {
             let kids = self.kids(m);
-            kids.iter()
-                .map(|&k| self.lines[k].1.strip_prefix("- "))
-                .collect::<Option<_>>()?
-        } else {
-            v.strip_prefix('[').map_or(vec![v], |f| {
-                f.strip_suffix(']').unwrap_or(f).split(',').collect()
-            })
+            let item = move |k: usize| self.lines[k].1.strip_prefix("- ");
+            let items = kids
+                .into_iter()
+                .map(move |k| item(k).and_then(|i| anchor_name(i, '*')));
+            return (self.span(m) > 0).then(|| Box::new(items) as Box<_>);
+        }
+        let items: Box<dyn Iterator<Item = &'a str>> = match v.strip_prefix('[') {
+            Some(f) => Box::new(f.strip_suffix(']').unwrap_or(f).split(',')),
+            None => Box::new(std::iter::once(v)),
         };
-        let names: Option<Vec<&str>> = items.into_iter().map(|i| anchor_name(i, '*')).collect();
-        names.filter(|n| !n.is_empty())
+        Some(Box::new(items.map(|i| anchor_name(i, '*'))))
+    }
+
+    /// The keys of the anchor mapping on the line `at`. The reader keeps them, and a second read
+    /// counts the same lines as the first.
+    fn anchor_keys(&self, at: usize, level: usize, work: &Cell<usize>) -> Option<Keys> {
+        if let Some((keys, lines)) = self.read.borrow().get(&(at, level)) {
+            work.set(work.get() + lines);
+            return (work.get() <= MERGE_LINES).then(|| keys.clone());
+        }
+        let before = work.get();
+        let keys = self.keys(&self.kids(at), level, work)?;
+        let lines = work.get() - before;
+        self.read
+            .borrow_mut()
+            .insert((at, level), (keys.clone(), lines));
+        Some(keys)
     }
 
     /// The keys of the mapping with the lines `props`, and the keys of the mappings that its
     /// merge key names as defaults. `None`: the mapping gives nothing (it has `extends`, or its
     /// merge key is not read).
-    /// `work` counts the aliases that the reader resolves for 1 service: above `MERGE_WORK`, the
-    /// service gives nothing.
+    /// `work` counts the lines of the anchor mappings that the reader reads for 1 service (a
+    /// mapping that it meets again counts again): above `MERGE_LINES`, the service gives nothing.
     fn keys(&self, props: &[usize], level: usize, work: &Cell<usize>) -> Option<Keys> {
         let key = |p: &usize, name: &str| self.kv(*p).0 == name;
         if props.iter().any(|p| key(p, "extends")) {
@@ -211,13 +233,13 @@ impl<'a> Reader<'a> {
             [m] if level < MERGE_DEPTH => {
                 // An alias names the last anchor before it.
                 for name in self.aliases(m)? {
-                    work.set(work.get() + 1);
-                    if work.get() > MERGE_WORK {
+                    let lines = self.anchors.get(name?)?;
+                    let (at, size) = lines[lines.partition_point(|l| l.0 < m).checked_sub(1)?];
+                    work.set(work.get() + size);
+                    if work.get() > MERGE_LINES {
                         return None;
                     }
-                    let lines = self.anchors.get(name)?;
-                    let at = lines[lines.partition_point(|&l| l < m).checked_sub(1)?];
-                    let base = self.keys(&self.kids(at), level + 1, work)?;
+                    let base = self.anchor_keys(at, level + 1, work)?;
                     out.build = out.build.or(base.build);
                     out.image = out.image.or(base.image);
                     out.deps = out.deps.or(base.deps);

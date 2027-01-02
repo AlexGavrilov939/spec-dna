@@ -1784,14 +1784,69 @@ fn rule_1_the_work_for_1_service_is_bounded() {
     assert_eq!(ids(&timed(&t).1), ["web"]);
 }
 
+/// A compose file with the anchor `a` of `lines` lines, and `services` services that each
+/// merge a list of `aliases` aliases of it.
+fn anchor_compose(lines: usize, aliases: usize, services: usize) -> String {
+    let filler: String = (1..lines).map(|n| format!("    k{n}: v\n")).collect();
+    let list = vec!["*a"; aliases].join(", ");
+    let each = format!("    s{{}}:\n        <<: [{list}]\n");
+    let all: String = (0..services)
+        .map(|n| each.replace("{}", &n.to_string()))
+        .collect();
+    format!("x-a: &a\n    image: busybox\n{filler}services:\n{all}")
+}
+
 #[test]
-fn rule_1_a_service_that_resolves_1000_aliases_gives_a_container_and_1001_give_nothing() {
-    for (k, want) in [(1000, 1), (1001, 0)] {
-        let list = vec!["*a"; k].join(", ");
-        let compose =
-            format!("x-a: &a\n    image: busybox\nservices:\n    web:\n        <<: [{list}]\n");
+fn rule_1_a_service_that_reads_10000_lines_gives_a_container_and_1_line_more_gives_nothing() {
+    // The count is the lines of the anchor times the aliases, so each pair proves the edge.
+    for (lines, aliases, want) in [
+        (1, 10_000, 1),
+        (1, 10_001, 0),
+        (10, 1000, 1),
+        (10, 1001, 0),
+        (100, 100, 1),
+        (100, 101, 0),
+        (2500, 4, 1),
+        (2501, 4, 0),
+    ] {
+        let t = tree(&[(COMPOSE, &anchor_compose(lines, aliases, 1))]);
+        assert_eq!(
+            ids(&timed(&t).1).len(),
+            want,
+            "{lines} lines, {aliases} aliases"
+        );
+    }
+}
+
+#[test]
+fn rule_1_a_large_anchor_that_many_services_merge_many_times_is_fast() {
+    // Each service needs more than 10000 lines, so it gives nothing, and the reader stops at
+    // the budget. The service `ok` has its own build and is the only container.
+    for (lines, aliases, services) in [(1000, 900, 100), (3000, 900, 300), (60_000, 1000, 100)] {
+        let compose = format!(
+            "{}    ok:\n        build: ./ok\n",
+            anchor_compose(lines, aliases, services)
+        );
+        let t = tree(&[(COMPOSE, &compose), ("ok/x", "x\n")]);
+        let (time, out) = timed(&t);
+        assert_eq!(ids(&out), ["ok"], "{lines} lines: {out}");
+        assert!(time.as_secs_f64() < 2.0, "{lines} lines: {time:?}");
+    }
+}
+
+#[test]
+fn rule_1_an_anchor_that_a_service_merges_again_through_a_chain_counts_each_read() {
+    // `b` merges `a` (50 lines) 100 times: a read of `b` costs 1 + 5000 lines. A service that
+    // merges `b` 2 times reads 10002 lines and gives nothing. With 1 time it gives a container.
+    let filler: String = (1..50).map(|n| format!("    k{n}: v\n")).collect();
+    let inner = vec!["*a"; 100].join(", ");
+    for (times, want) in [(1, 1), (2, 0)] {
+        let outer = vec!["*b"; times].join(", ");
+        let compose = format!(
+            "x-a: &a\n    image: busybox\n{filler}x-b: &b\n    <<: [{inner}]\nservices:\n    web:\n        <<: [{outer}]\n"
+        );
         let t = tree(&[(COMPOSE, &compose)]);
-        assert_eq!(ids(&timed(&t).1).len(), want, "{k}");
+        assert_eq!(ids(&timed(&t).1).len(), want, "{times}");
     }
 }
 
