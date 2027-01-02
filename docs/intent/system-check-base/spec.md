@@ -1,0 +1,39 @@
+---
+status: draft
+---
+# A cheap check before a merge: spec
+
+## Delta
+
+None. This repository has no layer of requirements. The change sets these rules. [ADR 0065](../../adr/0065-a-stable-export-and-a-cheap-check.md) gives the reasons.
+
+Rule 1 (the option): `system build --check` takes the option `--base <rev>`. `--base` with no `--check`, or with another command, is a usage error with exit code 2 and the same text as any other option that the command does not take. Without `--base`, `--check` gives the same output, the same files and the same exit codes as in 0.12.1.
+
+Rule 2 (the first step): with `--base`, the command first does steps 1 and 2 of `--check` (ADR 0064): it stops with exit code 3 if `[system] likec4` is absent, and it reads the export and the stamp as `check` does. If SD651 or SD652 would report them, it stops with exit code 1 and the cause, and it does not skip. It refuses a link in the path of the export, the stamp or the model as before.
+
+Rule 3 (the comparison): with `--base`, the command then compares 5 items of the working tree with their state in the commit `<rev>`. (1) The sources of the model: the hash that the stamp uses, of the files below `[system] model` that are a source of the model, computed from the files of the commit and from the files of the working tree. (2) The bytes of the export. (3) The bytes of the stamp. (4) The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree. (5) If `[system] command` has a `/`, the bytes of the script at that path. A file that is absent in the commit or in the working tree differs. A value of `command` with no `/` names a program on the search path, and it has no item. The command does not compare the program that the script starts, the version of Node or the variable `SPEC_DNA_LIKEC4`.
+
+Rule 4 (the skip): if the 5 items are equal, the command does not start LikeC4, does not write a file and exits with 0. It prints 1 line on the standard output that says that it skipped LikeC4, names the 5 items and `<rev>`, and says that this is safe only if `<rev>` passed `system build --check`. With `--json` it prints the object of 0.12.1 with 2 more keys: `skipped` (true) and `base` (`<rev>`).
+
+Rule 5 (a difference): if 1 item differs, or `<rev>` is not a commit that git can read, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that starts with `spec-dna: note: system build --check:`, names the first item that differs in the order of rule 3, and says that it runs LikeC4. With `--json` the object has `skipped` (false) and `base`. The result, the output and the exit codes are those of the whole check.
+
+Rule 6 (no way past): a hand edit of the export, with or without a new stamp that matches the edited export, makes the export differ from the export of `<rev>`. So the whole check runs and fails with exit code 1. An edit of a source, of `[system]` or of the script does the same. An edit of a file that is no item (a view file that is no source, a comment in another file of the tree) does not run LikeC4.
+
+Rule 7 (the time): with the fake LikeC4 of the tests, a skip starts no program. The docs give the time of one skip and of one whole check, as measured.
+
+## Interfaces
+
+- none: the reference pages describe the command. The contract that changes is the option `--base` of `system build --check`.
+
+## Decisions
+
+- [ADR 0065](../../adr/0065-a-stable-export-and-a-cheap-check.md).
+
+## Concerns
+
+- [x] A skip that hides a stale export. Resolution: rule 2 reads the export and the stamp first, and rule 6 makes each edit run the whole check.
+- [x] A base that never passed the whole check. Resolution: the docs and the output say that the skip assumes it, and ADR 0065 names this as a limit.
+
+## Open questions
+
+- [x] Does the skip need a clean working tree? Answer: no. The items are compared with the working tree, so an edit of any item runs the whole check.
