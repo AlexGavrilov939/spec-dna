@@ -475,7 +475,6 @@ fn rule_3_a_file_that_is_no_item_does_not_run_likec4() {
 const EXTRA: &[(&str, &str)] = &[
     ("docs/system/x.like-c4", "a\n"),
     ("docs/system/.likec4rc", "{}\n"),
-    ("docs/system/likec4.config.mjs", "export default {}\n"),
     ("docs/system/icon.png", "png\n"),
 ];
 
@@ -526,29 +525,75 @@ fn rule_3_a_link_in_the_model_folder_runs_likec4() {
 }
 
 #[test]
-fn rule_3_the_text_include_in_a_configuration_runs_likec4() {
+fn rule_3_a_json_configuration_with_include_runs_likec4() {
     for (path, text) in [
         (
             "docs/system/likec4.config.json",
             "{\"include\":{\"paths\":[]}}\n",
         ),
         (
-            "docs/system/likec4.config.mjs",
-            "export default { include: [] }\n",
+            "docs/system/.likec4.config.json",
+            "{\"include\":{\"paths\":[\"../../shared\"]}}\n",
+        ),
+        ("docs/system/LIKEC4.config.JSON", "{\"Include\": 1}\n"),
+        (
+            "docs/system/likec4.config.jsonc",
+            "// c\n{\"include\": 1}\n",
         ),
         ("docs/system/.likec4rc", "{\"include\": 1}\n"),
+        // The escape \u0069 spells the letter i.
+        (
+            "docs/system/likec4.config.json",
+            "{\"\\u0069nclude\":{\"paths\":[]}}\n",
+        ),
     ] {
         let t = tree_with(TABLE, false, &[(path, text)]);
         let (code, err) = t.runs("HEAD", "a file of the model");
         assert_eq!(code, 0, "{path}: {err}");
     }
-    // A configuration with no such text skips.
-    let t = tree_with(
-        TABLE,
-        false,
-        &[("docs/system/likec4.config.json", "{\"name\":\"x\"}\n")],
-    );
-    t.skips("HEAD", "a configuration with no include");
+}
+
+#[test]
+fn rule_3_a_json_configuration_with_no_include_skips() {
+    for (path, text) in [
+        ("docs/system/likec4.config.json", "{\"name\":\"x\"}\n"),
+        ("docs/system/.likec4.config.json", "{\"name\":\"x\"}\n"),
+        ("docs/system/.likec4rc", "{\"name\":\"x\"}\n"),
+    ] {
+        let t = tree_with(TABLE, false, &[(path, text)]);
+        t.skips("HEAD", path);
+    }
+}
+
+#[test]
+fn rule_3_a_configuration_script_always_runs_likec4() {
+    for path in [
+        "docs/system/likec4.config.mjs",
+        "docs/system/likec4.config.js",
+        "docs/system/likec4.config.cjs",
+        "docs/system/likec4.config.ts",
+        "docs/system/likec4.config.mts",
+        "docs/system/.likec4.config.js",
+    ] {
+        // The script has no text `include`: it can import a module outside the folder.
+        let t = tree_with(
+            TABLE,
+            false,
+            &[(path, "export { default } from \"../../shared/conf.mjs\"\n")],
+        );
+        let (code, err) = t.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+        // The script is new in the working tree only.
+        let u = tree();
+        u.repo.write(path, "export default {}\n");
+        let (code, err) = u.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+        // The script is in the commit only.
+        let v = tree_with(TABLE, false, &[(path, "export default {}\n")]);
+        std::fs::remove_file(v.repo.dir.join(path)).unwrap();
+        let (code, err) = v.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+    }
 }
 
 #[test]
@@ -690,6 +735,47 @@ fn rule_6_the_real_likec4_gives_the_same_exit_codes() {
         "{err}"
     );
     assert!(err.contains(REFUSED), "{err}");
+}
+
+#[test]
+fn rule_3_the_real_likec4_reads_a_file_outside_the_folder_through_a_configuration() {
+    let Some(real) = std::env::var_os("SPEC_DNA_TEST_LIKEC4") else {
+        eprintln!("skipped: SPEC_DNA_TEST_LIKEC4 names no LikeC4 executable");
+        return;
+    };
+    let real = real.to_str().unwrap().to_string();
+    let shared = "model {\n  extra = system 'Extra'\n}\n";
+    let json = "{\"include\": {\"paths\": [\"../../shared\"]}}\n";
+    let script = "export { default } from '../../shared/conf.mjs'\n";
+    let conf = "export default { include: { paths: ['../../shared'] } }\n";
+    let cases: [(&str, &str, Option<&str>); 3] = [
+        ("docs/system/.likec4.config.json", json, None),
+        ("docs/system/likec4.config.json", json, None),
+        ("docs/system/likec4.config.mjs", script, Some(conf)),
+    ];
+    for (path, text, module) in cases {
+        let r = Repo::with_config(&config(TABLE));
+        r.write("docs/system/model.c4", REAL_MODEL);
+        r.write(path, text);
+        r.write("shared/extra.c4", shared);
+        if let Some(m) = module {
+            r.write("shared/conf.mjs", m);
+        }
+        r.commit("base");
+        let run = |args: &[&str]| r.run_env(args, &[("SPEC_DNA_LIKEC4", &real)], &[]);
+        let (code, out, err) = run(&["system", "build"]);
+        assert_eq!(code, 0, "{path}: {out}{err}");
+        r.commit("built");
+        // The included source changes. No file of the model folder changes.
+        r.write("shared/extra.c4", &shared.replace("extra =", "other ="));
+        let (code, _, err) = run(&["system", "build", "--check"]);
+        assert_eq!(code, 1, "{path}: the whole check must fail: {err}");
+        let (code, out, err) = run(&["system", "build", "--check", "--base", "HEAD"]);
+        assert_eq!(code, 1, "{path}: {out}{err}");
+        assert!(!out.contains("skipped"), "{path}: {out}");
+        let note = format!("{NOTE}a file of the model differs");
+        assert!(err.starts_with(&note), "{path}: {err}");
+    }
 }
 
 const REAL_MODEL: &str = "specification {

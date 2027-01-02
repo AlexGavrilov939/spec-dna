@@ -821,12 +821,23 @@ fn disk_files(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> Optio
     Some(())
 }
 
-/// True for a file that LikeC4 can read more files from: a configuration, or
-/// `.likec4rc`, that has the text `include`.
-fn has_include(path: &str, bytes: &[u8]) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    (name.starts_with("likec4.config") || name == ".likec4rc")
-        && bytes.windows(7).any(|w| w == b"include")
+/// True for a configuration file of LikeC4 that can make LikeC4 read files
+/// outside the folder, so the skip must not trust it. A configuration file has
+/// a name that starts with `likec4.config` or `.likec4`. A script (any
+/// extension but `.json` and `.jsonc`, and any name but `.likec4rc`) can import
+/// a module, so it always counts. A JSON file counts if it has the text
+/// `include` or the characters `\u`, which can spell it.
+fn needs_run(path: &str, bytes: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    if !(name.starts_with("likec4.config") || name.starts_with(".likec4")) {
+        return false;
+    }
+    let json = name == ".likec4rc" || name.ends_with(".json") || name.ends_with(".jsonc");
+    let has = |text: &[u8]| {
+        let lower: Vec<u8> = bytes.to_ascii_lowercase();
+        lower.windows(text.len()).any(|w| w == text)
+    };
+    !json || has(b"include") || has(b"\\u")
 }
 
 /// True if the file has an execute permission (unix).
@@ -875,39 +886,40 @@ fn base_difference(
     paths.extend(script_base.clone());
     let (prefix, mut files, mut linked, mut exec) =
         (format!("{}/", sys.model), vec![], false, None);
-    for (mode, path, _, submodule) in repo.git.ls_tree_modes(commit, &paths)? {
+    for (mode, path, oid, submodule) in repo.git.ls_tree_modes(commit, &paths)? {
         let plain = !submodule && (mode == "100644" || mode == "100755");
         if script_base.as_deref() == Some(path.as_str()) {
             exec = plain.then_some(mode == "100755");
         }
         if path.starts_with(&prefix) {
             linked |= !plain;
-            files.push(path);
+            files.push((path, oid));
         }
     }
     files.sort();
-    let at = |path: &str| (commit.to_string(), path.to_string());
-    let mut specs = vec![at(&sys.export), at(&stamp_rel), at(config::FILE_NAME)];
-    specs.extend(script_base.iter().map(|p| at(p)));
-    let first = specs.len();
-    specs.extend(files.iter().map(|p| at(p)));
-    let got = repo.git.read_at(&specs)?;
-    let mut theirs = Vec::new();
-    for (path, bytes) in files.into_iter().zip(&got[first..]) {
-        let Some(bytes) = bytes else {
-            return Err(format!("cannot read `{path}` at `{commit}`"));
-        };
-        theirs.push((path, bytes.clone()));
-    }
     let mut now_files = Vec::new();
     let walked = disk_files(&repo.root, &sys.model, &mut now_files).is_some();
     now_files.sort();
-    let include = theirs
-        .iter()
-        .chain(&now_files)
-        .any(|(p, b)| has_include(p, b));
-    if linked || !walked || include || theirs != now_files {
+    // The paths come first: a difference there needs no read of the blobs.
+    let same_paths =
+        files.len() == now_files.len() && files.iter().zip(&now_files).all(|(a, b)| a.0 == b.0);
+    if linked || !walked || !same_paths || now_files.iter().any(|(p, b)| needs_run(p, b)) {
         return Ok(Some("a file of the model"));
+    }
+    let at = |path: &str| (commit.to_string(), path.to_string());
+    let mut specs = vec![at(&sys.export), at(&stamp_rel), at(config::FILE_NAME)];
+    specs.extend(script_base.iter().map(|p| at(p)));
+    let got = repo.git.read_at(&specs)?;
+    // The blobs are read by id: a read by path looks the path up in a large folder again and again.
+    let ids: Vec<String> = files.iter().map(|f| f.1.clone()).collect();
+    let blobs = repo.git.read_blobs(&ids)?;
+    for ((path, oid), (_, now)) in files.iter().zip(&now_files) {
+        let Some(then) = blobs.get(oid) else {
+            return Err(format!("cannot read `{path}` at `{commit}`"));
+        };
+        if then != now || needs_run(path, then) {
+            return Ok(Some("a file of the model"));
+        }
     }
     if got[0].as_deref() != Some(export) {
         return Ok(Some("the export"));
