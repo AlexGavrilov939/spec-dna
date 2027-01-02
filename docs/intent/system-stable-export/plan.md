@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ---
 # A stable export of the system model: plan
 
