@@ -669,7 +669,27 @@ impl Git {
     }
 
     pub fn ls_tree(&self, rev: &str) -> Result<Vec<Entry>, String> {
-        let out = self.run(&["ls-tree", "-r", "-z", "--full-tree", rev])?;
+        let all = self.ls_tree_modes(rev, &[])?;
+        Ok(all
+            .into_iter()
+            .map(|(_, path, oid, sub)| (path, oid, sub))
+            .collect())
+    }
+
+    /// Like `ls_tree`, for the files below `paths` (all files if `paths` is
+    /// empty). Each item is the mode, the path, the object id and a flag that
+    /// is true for a submodule.
+    pub fn ls_tree_modes(
+        &self,
+        rev: &str,
+        paths: &[String],
+    ) -> Result<Vec<(String, String, String, bool)>, String> {
+        let mut args = vec!["ls-tree", "-r", "-z", "--full-tree", rev];
+        if !paths.is_empty() {
+            args.push("--");
+            args.extend(paths.iter().map(String::as_str));
+        }
+        let out = self.run(&args)?;
         let mut v = Vec::new();
         for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let rec = String::from_utf8_lossy(rec);
@@ -677,8 +697,9 @@ impl Git {
                 continue;
             };
             let mut it = meta.split(' ');
-            let (_mode, ty, oid) = (it.next(), it.next().unwrap_or(""), it.next().unwrap_or(""));
-            v.push((path.to_string(), oid.to_string(), ty == "commit"));
+            let (mode, ty, oid) = (it.next(), it.next().unwrap_or(""), it.next().unwrap_or(""));
+            let mode = mode.unwrap_or("").to_string();
+            v.push((mode, path.to_string(), oid.to_string(), ty == "commit"));
         }
         Ok(v)
     }

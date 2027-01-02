@@ -253,7 +253,7 @@ fn rule_4_an_equal_tree_skips_likec4() {
     let t = tree();
     let out = t.skips("HEAD", "equal tree");
     assert!(out.contains("`HEAD`"), "{out}");
-    assert!(out.contains("sources"), "{out}");
+    assert!(out.contains("files of the model"), "{out}");
     assert!(out.contains("export"), "{out}");
     assert!(out.contains("stamp"), "{out}");
     assert!(out.contains("[system]"), "{out}");
@@ -293,7 +293,7 @@ fn rule_3_the_base_can_be_an_older_commit() {
     t.build();
     t.repo.commit("second model");
     t.skips("HEAD", "the new head");
-    let (code, err) = t.runs("HEAD~1", "the hash of the sources of the model");
+    let (code, err) = t.runs("HEAD~1", "a file of the model");
     assert_eq!(code, 0, "{err}");
     assert_eq!(err.lines().count(), 1, "{err}");
 }
@@ -304,7 +304,7 @@ fn rule_5_a_source_that_changed_runs_the_whole_check() {
     t.repo
         .write("docs/system/model.c4", &format!("{MODEL}// a\n"));
     t.build();
-    let (code, err) = t.runs("HEAD", "the hash of the sources of the model");
+    let (code, err) = t.runs("HEAD", "a file of the model");
     assert_eq!(code, 0, "{err}");
     assert_eq!(err.lines().count(), 1, "{err}");
     // With --json the object has `skipped` false.
@@ -325,7 +325,7 @@ fn rule_5_a_source_that_is_added_runs_the_whole_check() {
     let t = tree();
     t.repo.write("docs/system/more.c4", "model {\n}\n");
     t.build();
-    let (code, err) = t.runs("HEAD", "the hash of the sources of the model");
+    let (code, err) = t.runs("HEAD", "a file of the model");
     assert_eq!(code, 0, "{err}");
 }
 
@@ -334,7 +334,7 @@ fn rule_5_a_source_that_is_deleted_runs_the_whole_check() {
     let t = tree();
     std::fs::remove_file(t.repo.dir.join("docs/system/views.c4")).unwrap();
     t.build();
-    let (code, err) = t.runs("HEAD", "the hash of the sources of the model");
+    let (code, err) = t.runs("HEAD", "a file of the model");
     assert_eq!(code, 0, "{err}");
 }
 
@@ -466,9 +466,145 @@ fn rule_3_a_file_that_is_no_item_does_not_run_likec4() {
     t.repo.write("docs/other.md", "# Other\n\nEdited.\n");
     t.repo.write("src/a.rs", "fn a() { let _y = 2; }\n");
     t.repo.write("src/new.rs", "fn b() {}\n");
+    t.repo.write("docs/system-notes.md", "# Notes\n");
+    t.repo.write("docs/system2/model.c4", "model {\n}\n");
+    t.skips("HEAD", "files outside the folder of the model");
+}
+
+/// The tree of the tests of rule 3, item 1: a model folder with more files.
+const EXTRA: &[(&str, &str)] = &[
+    ("docs/system/x.like-c4", "a\n"),
+    ("docs/system/.likec4rc", "{}\n"),
+    ("docs/system/likec4.config.mjs", "export default {}\n"),
+    ("docs/system/icon.png", "png\n"),
+];
+
+#[test]
+fn rule_3_an_edit_of_any_file_of_the_model_runs_likec4() {
+    for (path, _) in EXTRA {
+        let t = tree_with(TABLE, false, EXTRA);
+        t.skips("HEAD", path);
+        t.repo.write(path, "edited\n");
+        let (code, err) = t.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+        assert_eq!(err.lines().count(), 1, "{path}: {err}");
+    }
+}
+
+#[test]
+fn rule_3_a_file_that_is_added_or_deleted_in_the_model_runs_likec4() {
+    let t = tree_with(TABLE, false, EXTRA);
     t.repo.write("docs/system/notes.md", "# Notes\n");
-    t.repo.write("docs/system/image.svg", "<svg/>");
-    t.skips("HEAD", "files that are no item");
+    let (code, err) = t.runs("HEAD", "a file of the model");
+    assert_eq!(code, 0, "{err}");
+    std::fs::remove_file(t.repo.dir.join("docs/system/notes.md")).unwrap();
+    t.skips("HEAD", "the new file is gone");
+    std::fs::remove_file(t.repo.dir.join("docs/system/icon.png")).unwrap();
+    let (code, err) = t.runs("HEAD", "a file of the model");
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn rule_3_a_file_that_git_ignores_runs_likec4() {
+    let t = tree();
+    t.repo.write(".gitignore", "*.cache\n");
+    t.repo.write("docs/system/junk.cache", "x\n");
+    let (code, err) = t.runs("HEAD", "a file of the model");
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn rule_3_a_link_in_the_model_folder_runs_likec4() {
+    let t = tree();
+    std::os::unix::fs::symlink("../../src", t.repo.dir.join("docs/system/linked")).unwrap();
+    let (code, err) = t.runs("HEAD", "a file of the model");
+    assert_eq!(code, 0, "{err}");
+    // A link in the commit differs too, although the tree is equal to it.
+    t.repo.commit("link");
+    let (code, err) = t.runs("HEAD", "a file of the model");
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn rule_3_the_text_include_in_a_configuration_runs_likec4() {
+    for (path, text) in [
+        (
+            "docs/system/likec4.config.json",
+            "{\"include\":{\"paths\":[]}}\n",
+        ),
+        (
+            "docs/system/likec4.config.mjs",
+            "export default { include: [] }\n",
+        ),
+        ("docs/system/.likec4rc", "{\"include\": 1}\n"),
+    ] {
+        let t = tree_with(TABLE, false, &[(path, text)]);
+        let (code, err) = t.runs("HEAD", "a file of the model");
+        assert_eq!(code, 0, "{path}: {err}");
+    }
+    // A configuration with no such text skips.
+    let t = tree_with(
+        TABLE,
+        false,
+        &[("docs/system/likec4.config.json", "{\"name\":\"x\"}\n")],
+    );
+    t.skips("HEAD", "a configuration with no include");
+}
+
+#[test]
+fn rule_3_the_executable_bit_of_the_script_is_an_item() {
+    use std::os::unix::fs::PermissionsExt;
+    let table = format!("{TABLE}command = \"scripts/likec4.sh\"\n");
+    let t = tree_with(&table, false, &[("scripts/likec4.sh", SCRIPT)]);
+    let script = t.repo.dir.join("scripts/likec4.sh");
+    let mode = |m: u32| std::fs::set_permissions(&script, std::fs::Permissions::from_mode(m));
+    // Only the bit changes, in the working tree.
+    mode(0o644).unwrap();
+    let (code, _, err) = t.run_plain(&["system", "build", "--check", "--base", "HEAD"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(
+        err.starts_with(&format!("{NOTE}the script differs from")),
+        "{err}"
+    );
+    // Only the bit changes, in a commit.
+    t.repo.commit("remove the bit");
+    let (code, _, err) = t.run_plain(&["system", "build", "--check", "--base", "HEAD~1"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(
+        err.starts_with(&format!("{NOTE}the script differs from")),
+        "{err}"
+    );
+    assert!(t.log().is_empty());
+    // The same bit in the commit and on the disk skips.
+    let (code, out, err) = t.run_plain(&["system", "build", "--check", "--base", "HEAD"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(out.contains("skipped LikeC4"), "{out}");
+}
+
+#[test]
+fn rule_3_a_script_that_is_a_link_in_the_commit_never_skips() {
+    let table = format!("{TABLE}command = \"scripts/likec4.sh\"\n");
+    let t = tree_with(&table, false, &[("scripts/real.sh", SCRIPT)]);
+    let link = t.repo.dir.join("scripts/likec4.sh");
+    std::os::unix::fs::symlink("real.sh", &link).unwrap();
+    t.repo.commit("link");
+    let (code, out, err) = t.run_plain(&["system", "build", "--check", "--base", "HEAD"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.starts_with(&format!("{NOTE}the script differs from")),
+        "{err}"
+    );
+    assert_eq!(t.log().len(), 2);
+}
+
+#[test]
+fn rule_5_a_rev_form_that_names_no_commit_is_refused() {
+    let t = tree();
+    let (code, out, err) = t.check(&["--base", ":/built"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!out.contains("skipped"), "{out}");
+    assert!(err.contains("git cannot read"), "{err}");
+    assert_eq!(t.log().len(), 2);
 }
 
 #[test]

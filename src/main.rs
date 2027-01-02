@@ -298,9 +298,12 @@ other option than --json and --base.
 
 system build --check --base <rev> first reads the export and the stamp, as
 --check does. Then it compares 5 items with their state at the commit <rev>:
-the hash of the sources of the model, the bytes of the export, the bytes of the
-stamp, the table [system] of spec-dna.toml, and the bytes of the script that
-[system] command names (only if the value has a /). If all 5 are equal, it
+each file below the folder [system] model (any file, also a file that git
+ignores, as a path and bytes), the bytes of the export, the bytes of the stamp,
+the table [system] of spec-dna.toml, and the bytes and the executable bit of
+the script that [system] command names (only if the value has a /). The first
+item also differs if a symbolic link or a submodule is below the folder, or if
+a likec4.config* file or .likec4rc has the text include. If all 5 are equal, it
 does not start LikeC4, it writes no file, it prints 1 line and it exits with 0.
 This is safe only if <rev> passed `system build --check`. If 1 item differs, or
 git cannot read <rev> as a commit, it prints a note on the standard error that
@@ -3114,7 +3117,7 @@ fn system_check_cmd(repo: &Repo, a: &Args, cfg: &config::Config) -> Result<u8, F
     }
     match &c.base {
         Some(rev) if c.skipped => println!(
-            "{}: skipped LikeC4 {}: the hash of the sources, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `{rev}`; this is safe only if `{rev}` passed `system build --check`",
+            "{}: skipped LikeC4 {}: the files of the model, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `{rev}`; this is safe only if `{rev}` passed `system build --check`",
             c.export, c.likec4
         ),
         _ => println!(

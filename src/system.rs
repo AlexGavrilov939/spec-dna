@@ -2,7 +2,7 @@
 //! its JSON export and writes the stamp next to the export. The checks SD651 to
 //! SD655 and `read_model` read the export and the stamp.
 
-use crate::config::{Config, System};
+use crate::config::{self, Config, System};
 use crate::glob;
 use crate::hash;
 use crate::json::{self, Value};
@@ -79,27 +79,16 @@ fn is_source(model: &str, path: &str) -> bool {
 /// ignore, sorted by path, as the lines `<path> <hash of the bytes>`.
 pub fn sources_hash(repo: &Repo, model: &str) -> Result<String, String> {
     let files = repo.git.list_worktree(&[format!(":(literal){model}")])?;
-    let mut read = Vec::new();
-    for path in files.into_iter().filter(|p| is_source(model, p)) {
-        match std::fs::read(repo.root.join(&path)) {
-            Ok(bytes) => read.push((path, bytes)),
+    let mut text = SOURCES_HEADER.to_string();
+    for path in files.iter().filter(|p| is_source(model, p)) {
+        match std::fs::read(repo.root.join(path)) {
+            Ok(bytes) => text.push_str(&format!("{path} {}\n", hex(&bytes))),
             // A tracked file that is deleted is no source.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("cannot read `{path}`: {e}")),
         }
     }
-    Ok(sources_digest(read))
-}
-
-/// The hash of the sources from their paths and bytes. The working tree and a
-/// commit both use it, so equal sources give equal hashes.
-fn sources_digest(mut files: Vec<(String, Vec<u8>)>) -> String {
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut text = SOURCES_HEADER.to_string();
-    for (path, bytes) in &files {
-        text.push_str(&format!("{path} {}\n", hex(bytes)));
-    }
-    hex(text.as_bytes())
+    Ok(hex(text.as_bytes()))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -812,27 +801,46 @@ pub struct Checked {
     pub skipped: bool,
 }
 
-/// The files of the commit `commit` that are sources of the model, as paths and bytes.
-fn base_sources(repo: &Repo, model: &str, commit: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let tree = repo.git.ls_tree(commit)?;
-    let paths: Vec<String> = tree
-        .into_iter()
-        .filter(|(p, _, submodule)| !submodule && is_source(model, p))
-        .map(|e| e.0)
-        .collect();
-    let specs: Vec<_> = paths
-        .iter()
-        .map(|p| (commit.to_string(), p.clone()))
-        .collect();
-    let bytes = repo.git.read_at(&specs)?;
-    let mut files = Vec::new();
-    for (path, got) in paths.into_iter().zip(bytes) {
-        files.push(match got {
-            Some(b) => (path, b),
-            None => return Err(format!("cannot read `{path}` at `{commit}`")),
-        });
+/// Every file below the folder `rel` on the disk, also a file that git ignores,
+/// as paths from the root and bytes. `None`: a link, a file of another kind or
+/// a read that failed. The walk follows no link.
+fn disk_files(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> Option<()> {
+    for entry in std::fs::read_dir(root.join(rel)).ok()? {
+        let path = format!("{rel}/{}", entry.ok()?.file_name().to_string_lossy());
+        let kind = std::fs::symlink_metadata(root.join(&path))
+            .ok()?
+            .file_type();
+        if kind.is_dir() {
+            disk_files(root, &path, out)?;
+        } else if kind.is_file() {
+            out.push((path.clone(), std::fs::read(root.join(&path)).ok()?));
+        } else {
+            return None;
+        }
     }
-    Ok(files)
+    Some(())
+}
+
+/// True for a file that LikeC4 can read more files from: a configuration, or
+/// `.likec4rc`, that has the text `include`.
+fn has_include(path: &str, bytes: &[u8]) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    (name.starts_with("likec4.config") || name == ".likec4rc")
+        && bytes.windows(7).any(|w| w == b"include")
+}
+
+/// True if the file has an execute permission (unix).
+fn is_exec(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// The path of the script of `[system] command` for a read at a commit: the
@@ -861,18 +869,45 @@ fn base_difference(
     let sys = config.system.clone().unwrap_or_default();
     let stamp_rel = format!("{}.stamp", sys.export);
     let script = sys.command.as_deref().filter(|c| c.contains('/'));
-    let at = |path: &str| (commit.to_string(), path.to_string());
-    let mut specs = vec![
-        at(&sys.export),
-        at(&stamp_rel),
-        at(crate::config::FILE_NAME),
-    ];
     let script_base = script.and_then(script_at_base);
+    // The files of the model in the commit, and the mode of the script.
+    let mut paths = vec![sys.model.clone()];
+    paths.extend(script_base.clone());
+    let (prefix, mut files, mut linked, mut exec) =
+        (format!("{}/", sys.model), vec![], false, None);
+    for (mode, path, _, submodule) in repo.git.ls_tree_modes(commit, &paths)? {
+        let plain = !submodule && (mode == "100644" || mode == "100755");
+        if script_base.as_deref() == Some(path.as_str()) {
+            exec = plain.then_some(mode == "100755");
+        }
+        if path.starts_with(&prefix) {
+            linked |= !plain;
+            files.push(path);
+        }
+    }
+    files.sort();
+    let at = |path: &str| (commit.to_string(), path.to_string());
+    let mut specs = vec![at(&sys.export), at(&stamp_rel), at(config::FILE_NAME)];
     specs.extend(script_base.iter().map(|p| at(p)));
+    let first = specs.len();
+    specs.extend(files.iter().map(|p| at(p)));
     let got = repo.git.read_at(&specs)?;
-    let theirs = base_sources(repo, &sys.model, commit)?;
-    if sources_digest(theirs) != sources_hash(repo, &sys.model)? {
-        return Ok(Some("the hash of the sources of the model"));
+    let mut theirs = Vec::new();
+    for (path, bytes) in files.into_iter().zip(&got[first..]) {
+        let Some(bytes) = bytes else {
+            return Err(format!("cannot read `{path}` at `{commit}`"));
+        };
+        theirs.push((path, bytes.clone()));
+    }
+    let mut now_files = Vec::new();
+    let walked = disk_files(&repo.root, &sys.model, &mut now_files).is_some();
+    now_files.sort();
+    let include = theirs
+        .iter()
+        .chain(&now_files)
+        .any(|(p, b)| has_include(p, b));
+    if linked || !walked || include || theirs != now_files {
+        return Ok(Some("a file of the model"));
     }
     if got[0].as_deref() != Some(export) {
         return Ok(Some("the export"));
@@ -892,7 +927,8 @@ fn base_difference(
     }
     if let Some(command) = script {
         let now = read_file(&repo.root, command).ok().flatten();
-        if now.is_none() || script_base.is_none() || got.get(3) != Some(&now) {
+        let mode = Some(is_exec(&repo.root.join(command)));
+        if now.is_none() || script_base.is_none() || got.get(3) != Some(&now) || exec != mode {
             return Ok(Some("the script"));
         }
     }
