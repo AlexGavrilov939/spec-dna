@@ -299,8 +299,7 @@ impl Git {
             }))
     }
 
-    /// The first URL that the config holds for the remote `name` (the fetch URL), or `None`. It
-    /// reads the config only: no network and no rewrite of the URL.
+    /// The first URL in the config for the remote `name` (the fetch URL). No network.
     pub fn remote_url(&self, name: &str) -> Option<String> {
         let out = self
             .run(&["config", "--get-all", &format!("remote.{name}.url")])

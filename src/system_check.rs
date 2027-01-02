@@ -101,14 +101,12 @@ impl Pass {
     }
 }
 
-/// The path of the script of `[system] command`, from the root of the repository. A value with
-/// no `/` names no file. The parts `.` and the empty parts go, and a part `..` takes the part
-/// before it. An absolute path counts only inside the root.
+/// The path of the script of `[system] command`, from the root. A value with no `/` names no
+/// file. An absolute path counts only inside the root.
 fn script_path(value: &str, root: &Path) -> Option<String> {
     if !value.contains('/') {
         return None;
     }
-    // The script is a tracked file, so it usually exists: its real path matches the real root.
     let abs = Path::new(value)
         .canonicalize()
         .unwrap_or_else(|_| value.into());
