@@ -591,7 +591,7 @@ With `--json`, the command prints 1 object on the standard output, and a differe
 
 `system build --check --base <rev>` skips the run of LikeC4 when nothing that LikeC4 reads has changed since the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). `<rev>` is any name that git resolves to a commit, such as `origin/main` or a commit id. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
 
-The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit, by content and not by `git diff`, so a file that git ignores counts:
+The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit, by content and not by `git diff`, so a file that git ignores is still read (the export, the stamp and the script):
 
 1. The hash of the sources of the model: the hash that the stamp holds, computed from the files of the commit and from the files of the working tree.
 2. The bytes of the export.
@@ -599,7 +599,7 @@ The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if 
 4. The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree.
 5. The bytes of the script that `[system] command` names, if the value has a `/`. A value with no `/` is a name on the search path, and it has no item.
 
-A file that is absent in the commit or in the working tree differs. An export that git ignores, with `tracked = false`, is absent in the commit, so it never skips.
+A file that is absent in the commit or in the working tree differs. A path of the script that a commit cannot hold (an absolute path, or a path with `..`) always differs, so it never skips. An export that git ignores, with `tracked = false`, is absent in the commit, so it never skips.
 
 If the 5 items are equal, the command does not start LikeC4, writes no file and exits with 0. It prints 1 line on the standard output:
 
