@@ -1,0 +1,85 @@
+format = 2
+change = "system-stable-export"
+scope = ["CHANGELOG.md", "docs/adr/0065-a-stable-export-and-a-cheap-check.md", "docs/commands.md", "docs/guides/system-model.md", "docs/guides/upgrade.md"]
+paths = ["src/system.rs", "src/upgrade.rs", "tests/system_checks.rs", "tests/system_stable_export.rs", "tests/system_tracked.rs"]
+tree = "aebca2fa198e5395"
+result = "accepted"
+acknowledged-by = []
+
+[[acceptor]]
+roles = ["acceptor"]
+brief = "4ac37a6ef7655a66"
+session = "c2de3d6a-7614-4dee-b0dc-b47e04314b57"
+agent = "acceptor"
+result = "accepted"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 1 and 2: cargo test of system_stable_export (10 tests, with the real LikeC4 1.62.0 in 5 places), system_tracked (19 tests), system_checks and reference passes."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Proof 3 and rule 7: the 20 trees of proof0122 (10 with no table, 10 with an export of 0.12.1, 3 profiles), 6 commands each: check, check --json, status, context --query valve, context src/pump.rs, upgrade --dry-run. Stdout, stderr and exit codes are equal to 0.12.1 in 110 of 120 runs. The other 10 are `upgrade --dry-run` on the 10 trees with an old export, and the only difference is the new line on stderr."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 1 and 2: a model of 10 relations with the real LikeC4 (quotes, backslash, emoji, metadata, a link, 2 groups of equal relations, a dynamic view with parallel steps, a deployment). The new export is byte for byte the raw export with the ids of an independent Python oracle."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 3: the same model in a repository, a worktree with a space in its name, a deeper clone with another name, a folder with a space and an accent, and behind a symbolic link. 0.12.1 gives 4 different exports, this build gives 1 export and 1 stamp."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rules 2 and 4: 25 exports by hand with a fake LikeC4: relations as a list, a relation that is a number, an id that differs, is a number, null, absent or empty, an id equal to a key name, escapes, white space, 1 id in 2 objects, a duplicate key, a dangling id, a BOM, bytes that are not UTF-8, lone surrogates, cut and empty files, deep nesting, 60000 equal relations. No panic, the exit codes of 0.12.1, each export is rewritten in the 4 places or kept raw with the warning."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 5: 0.12.1 and this build give the same output of check --all, check --json, status, context and `system build --check` (also --json) on an export of 0.12.1 and on a new export of the real LikeC4. The check results are also equal for the 25 exports by hand."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Rule 6: a real `upgrade` on clones of 4 trees writes the same files, stdout and exit code as 0.12.1. The line comes on the 3 trees with an old export, and not on the tree with no table."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Failed builds: validate fails, export fails, the stamp is a folder, the folder is read-only. The old export stays, and no temporary file stays. A link `.spec-dna` or a link as the export that leaves the tree is refused, and nothing is written outside. All as in 0.12.1."
+outcome = "held"
+
+[[attempt]]
+acceptor = 1
+text = "Limits: an export of about 17 MB with 200000 relations builds in 0.9 s (0.12.1: 0.3 s). `system build` with no table gives the message and the exit code 3 of 0.12.1. A build that starts in a sub folder works."
+outcome = "held"
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/commands.md"
+line = 550
+text = "text: `The text has no space` is not true for a relation with a space in a string. The hash takes the spaces inside a title or a description: an oracle that keeps them gives the ids of the build. Only the white space between the JSON tokens is left out."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/adr/0065-a-stable-export-and-a-cheap-check.md"
+line = 19
+text = "text: the fact `The ids of the edges, the nodes and the views are the same` is not true for a view with no name. The same sources in 2 folders gave `view_1cww6op` and `view_3lfqjv`. The limits at the end of the ADR state this case truly."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "src/system.rs"
+text = "Limit that 0.12.1 shares: an export with a view with no name still depends on the folder. The changelog, the guide and docs/commands.md name this case."
+
+[[finding]]
+acceptor = 1
+severity = "note"
+path = "docs/intent/system-stable-export/plan.md"
+text = "`spec-dna check` gives 3 new warnings SD910, reason 8, for src/upgrade.rs, tests/system_checks.rs and tests/system_tracked.rs: the paths were not in `Files` at the first approval commit. They are in `Files` of the approved plan now. The check has 0 errors."
