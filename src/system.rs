@@ -79,16 +79,27 @@ fn is_source(model: &str, path: &str) -> bool {
 /// ignore, sorted by path, as the lines `<path> <hash of the bytes>`.
 pub fn sources_hash(repo: &Repo, model: &str) -> Result<String, String> {
     let files = repo.git.list_worktree(&[format!(":(literal){model}")])?;
-    let mut text = SOURCES_HEADER.to_string();
-    for path in files.iter().filter(|p| is_source(model, p)) {
-        match std::fs::read(repo.root.join(path)) {
-            Ok(bytes) => text.push_str(&format!("{path} {}\n", hex(&bytes))),
+    let mut read = Vec::new();
+    for path in files.into_iter().filter(|p| is_source(model, p)) {
+        match std::fs::read(repo.root.join(&path)) {
+            Ok(bytes) => read.push((path, bytes)),
             // A tracked file that is deleted is no source.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("cannot read `{path}`: {e}")),
         }
     }
-    Ok(hex(text.as_bytes()))
+    Ok(sources_digest(read))
+}
+
+/// The hash of the sources from their paths and bytes. The working tree and a
+/// commit both use it, so equal sources give equal hashes.
+fn sources_digest(mut files: Vec<(String, Vec<u8>)>) -> String {
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut text = SOURCES_HEADER.to_string();
+    for (path, bytes) in &files {
+        text.push_str(&format!("{path} {}\n", hex(bytes)));
+    }
+    hex(text.as_bytes())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -795,12 +806,104 @@ pub struct Checked {
     pub elements: Option<usize>,
     pub relations: Option<usize>,
     pub difference: Option<String>,
+    /// The rev of `--base`, as the user gave it. `None`: no `--base`.
+    pub base: Option<String>,
+    /// True if the items are equal to those of `base`, so LikeC4 did not start.
+    pub skipped: bool,
+}
+
+/// The files of the commit `commit` that are sources of the model, as paths and bytes.
+fn base_sources(repo: &Repo, model: &str, commit: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let tree = repo.git.ls_tree(commit)?;
+    let paths: Vec<String> = tree
+        .into_iter()
+        .filter(|(p, _, submodule)| !submodule && is_source(model, p))
+        .map(|e| e.0)
+        .collect();
+    let specs: Vec<_> = paths
+        .iter()
+        .map(|p| (commit.to_string(), p.clone()))
+        .collect();
+    let bytes = repo.git.read_at(&specs)?;
+    let mut files = Vec::new();
+    for (path, got) in paths.into_iter().zip(bytes) {
+        files.push(match got {
+            Some(b) => (path, b),
+            None => return Err(format!("cannot read `{path}` at `{commit}`")),
+        });
+    }
+    Ok(files)
+}
+
+/// The path of the script of `[system] command` for a read at a commit: the
+/// value with no leading `./`. `None`: a path that a commit cannot hold.
+fn script_at_base(command: &str) -> Option<String> {
+    let mut path = command;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest;
+    }
+    let bad = path.starts_with('/')
+        || path
+            .split('/')
+            .any(|s| s == ".." || s.is_empty() || s == ".");
+    (!bad).then(|| path.to_string())
+}
+
+/// The first of the 5 items that differs from the commit `commit`, in the order
+/// of rule 3 of the change `system-check-base`, or `None` if all are equal. The
+/// error is a failure of git: a reader treats it as a difference.
+fn base_difference(
+    repo: &Repo,
+    config: &Config,
+    commit: &str,
+    export: &[u8],
+) -> Result<Option<&'static str>, String> {
+    let sys = config.system.clone().unwrap_or_default();
+    let stamp_rel = format!("{}.stamp", sys.export);
+    let script = sys.command.as_deref().filter(|c| c.contains('/'));
+    let at = |path: &str| (commit.to_string(), path.to_string());
+    let mut specs = vec![
+        at(&sys.export),
+        at(&stamp_rel),
+        at(crate::config::FILE_NAME),
+    ];
+    let script_base = script.and_then(script_at_base);
+    specs.extend(script_base.iter().map(|p| at(p)));
+    let got = repo.git.read_at(&specs)?;
+    let theirs = base_sources(repo, &sys.model, commit)?;
+    if sources_digest(theirs) != sources_hash(repo, &sys.model)? {
+        return Ok(Some("the hash of the sources of the model"));
+    }
+    if got[0].as_deref() != Some(export) {
+        return Ok(Some("the export"));
+    }
+    let now = read_file(&repo.root, &stamp_rel).ok().flatten();
+    if now.is_none() || got[1] != now {
+        return Ok(Some("the stamp"));
+    }
+    let then = got[2]
+        .as_ref()
+        .map(|b| String::from_utf8_lossy(b).into_owned());
+    let same_table = then
+        .and_then(|t| Config::parse(&t).ok())
+        .is_some_and(|c| c.system == config.system);
+    if !same_table {
+        return Ok(Some("the table `[system]`"));
+    }
+    if let Some(command) = script {
+        let now = read_file(&repo.root, command).ok().flatten();
+        if now.is_none() || script_base.is_none() || got.get(3) != Some(&now) {
+            return Ok(Some("the script"));
+        }
+    }
+    Ok(None)
 }
 
 /// Does the steps of `system build --check` (rules 5 and 6 of the change
 /// `system-tracked`). It changes no file of the tree: its one temporary file
-/// is removed at each end.
-pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
+/// is removed at each end. With `base`, it skips LikeC4 if the 5 items equal
+/// those of that commit (the change `system-check-base`).
+pub fn check(repo: &Repo, config: &Config, base: Option<&str>) -> Result<Checked, Fatal> {
     let sys = config.system.clone().unwrap_or_default();
     let version = pinned_version(&sys, "system build --check")?;
     let mut out = Checked {
@@ -809,6 +912,8 @@ pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
         elements: None,
         relations: None,
         difference: None,
+        base: base.map(str::to_string),
+        skipped: false,
     };
     let (loaded, old) = load_with_bytes(repo, config).map_err(Fatal::Io)?;
     match loaded {
@@ -828,6 +933,22 @@ pub fn check(repo: &Repo, config: &Config) -> Result<Checked, Fatal> {
     let stamp_rel = format!("{}.stamp", sys.export);
     let paths = [sys.export.as_str(), stamp_rel.as_str(), sys.model.as_str()];
     crate::mv::refuse_links(repo, "system build --check", paths)?;
+    if let Some(rev) = base {
+        let why = match repo.git.commit(rev) {
+            None => Some(format!("git cannot read `{rev}` as a commit")),
+            Some(commit) => match base_difference(repo, config, &commit, &old) {
+                Ok(None) => None,
+                Ok(Some(item)) => Some(format!("{item} differs from `{rev}`")),
+                Err(e) => Some(format!("git cannot read `{rev}`: {e}")),
+            },
+        };
+        out.skipped = why.is_none();
+        if let Some(why) = why {
+            eprintln!("spec-dna: note: system build --check: {why}; it runs LikeC4");
+        } else {
+            return Ok(out);
+        }
+    }
     let full = repo.root.join(&sys.export);
     let dir = full.parent().unwrap_or(&repo.root);
     // A folder that is not writable stops the command before LikeC4 starts.

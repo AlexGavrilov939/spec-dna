@@ -265,7 +265,7 @@ was the same at the end, and that a process wrote the report during the run.",
     ),
     (
         "system",
-        "system build [--json] [--check]",
+        "system build [--json] [--check] [--base <rev>]",
         "system build runs the pinned LikeC4 on the model of [system] model (default
 docs/system) and writes its JSON export and its stamp. It runs `likec4
 validate <model>` and then `likec4 export json --skip-layout -o <file>
@@ -294,7 +294,19 @@ prints one line and exits with 0 if they are equal, and with 1 and the first
 difference on the standard error if not (also if the export is stale or
 unreadable). The ids of the relations are not compared. With --json it prints
 the object ok, export, likec4, elements, relations, difference. It takes no
-other option than --json.",
+other option than --json and --base.
+
+system build --check --base <rev> first reads the export and the stamp, as
+--check does. Then it compares 5 items with their state at the commit <rev>:
+the hash of the sources of the model, the bytes of the export, the bytes of the
+stamp, the table [system] of spec-dna.toml, and the bytes of the script that
+[system] command names (only if the value has a /). If all 5 are equal, it
+does not start LikeC4, it writes no file, it prints 1 line and it exits with 0.
+This is safe only if <rev> passed `system build --check`. If 1 item differs, or
+git cannot read <rev> as a commit, it prints a note on the standard error that
+names the item and it runs the whole check. It does not compare the program
+that the script starts, the version of Node or SPEC_DNA_LIKEC4. With --json the
+object has 2 more keys: skipped and base. --base needs --check.",
     ),
     (
         "context",
@@ -3032,6 +3044,11 @@ fn system_cmd(repo: &Repo, a: &Args) -> Result<u8, Fatal> {
         ));
     }
     expect_args(a, 1, 1)?;
+    if a.base.is_some() && !a.check {
+        return Err(Fatal::Usage(
+            "--base is an option of `system build --check`".into(),
+        ));
+    }
     let cfg = repo.load_config()?;
     if cfg.pin != VERSION {
         return Err(pin_mismatch(&cfg));
@@ -3067,38 +3084,46 @@ fn system_check_cmd(repo: &Repo, a: &Args, cfg: &config::Config) -> Result<u8, F
     if let Some(f) = a
         .flags
         .iter()
-        .find(|f| !matches!(f.as_str(), "--check" | "--json" | "--no-cache"))
+        .find(|f| !matches!(f.as_str(), "--check" | "--json" | "--no-cache" | "--base"))
     {
         return Err(Fatal::Usage(format!(
-            "`system build --check` takes no option `{f}`; it takes `--json`"
+            "`system build --check` takes no option `{f}`; it takes `--json` and `--base <rev>`"
         )));
     }
-    let c = system::check(repo, cfg)?;
+    let c = system::check(repo, cfg, a.base.as_deref())?;
     let count = |n: Option<usize>| n.map_or("null".to_string(), |n| n.to_string());
     if a.json {
-        println!(
-            "{}",
-            Obj::new()
-                .bool("ok", c.difference.is_none())
-                .str("export", &c.export)
-                .str("likec4", &c.likec4)
-                .raw("elements", &count(c.elements))
-                .raw("relations", &count(c.relations))
-                .opt_str("difference", c.difference.as_deref())
-                .end()
-        );
+        let o = Obj::new()
+            .bool("ok", c.difference.is_none())
+            .str("export", &c.export)
+            .str("likec4", &c.likec4)
+            .raw("elements", &count(c.elements))
+            .raw("relations", &count(c.relations))
+            .opt_str("difference", c.difference.as_deref());
+        let o = match &c.base {
+            Some(rev) => o.bool("skipped", c.skipped).str("base", rev),
+            None => o,
+        };
+        println!("{}", o.end());
     }
     if let Some(d) = c.difference {
         return Err(Fatal::Refused(format!("system build --check: {d}")));
     }
-    if !a.json {
-        println!(
+    if a.json {
+        return Ok(0);
+    }
+    match &c.base {
+        Some(rev) if c.skipped => println!(
+            "{}: skipped LikeC4 {}: the hash of the sources, the export, the stamp, the table [system] and the script are equal to those of `{rev}`; this is safe only if `{rev}` passed `system build --check`",
+            c.export, c.likec4
+        ),
+        _ => println!(
             "{} is true: LikeC4 {} gives the same {} elements and {} relations",
             c.export,
             c.likec4,
             count(c.elements),
             count(c.relations)
-        );
+        ),
     }
     Ok(0)
 }
