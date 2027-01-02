@@ -1,11 +1,12 @@
 ---
-status: approved
+status: draft
 ---
 # A cheap check before a merge: plan
 
 ## Files
 
 - `src/system.rs` The comparison with `<rev>` and the skip in `check`.
+- `src/git.rs` The modes of the entries of a commit, for the links and the executable bit.
 - `src/main.rs` The option `--base` of `system build --check`, the help text and the output.
 - `docs/commands.md` The option `--base`.
 - `docs/guides/system-model.md` The section of CI: the cheap check, what it assumes, its time.
@@ -17,7 +18,7 @@ status: approved
 ## Order
 
 - [x] t1: Write the tests of rules 1 to 6, with a fake LikeC4 that logs each start. Files: `tests/system_check_base.rs`. Verify: `cargo test --test system_check_base` fails before t2.
-- [x] t2: Add the comparison and the skip, and the option. Files: `src/system.rs`, `src/main.rs`, `tests/system_tracked.rs`. Verify: `cargo test --test system_check_base` and `cargo test --test system_tracked` pass.
+- [x] t2: Add the comparison and the skip, and the option. Files: `src/system.rs`, `src/git.rs`, `src/main.rs`, `tests/system_tracked.rs`. Verify: `cargo test --test system_check_base` and `cargo test --test system_tracked` pass.
 - [x] t3: Measure the time of a skip and of a whole check with the real LikeC4 1.62.0 on this repository, and write the pages, the lines of the changelog and the row of the owner. Files: `docs/commands.md`, `docs/guides/system-model.md`, `CHANGELOG.md`. Verify: `cargo test --test reference` passes.
 - [ ] t4: Run the acceptance pass: `spec-dna next system-check-base` prints the prompt of `spec-dna accept system-check-base`. Files: none: the record is in the folder of the change. Verify: the record has the result `accepted`.
 
