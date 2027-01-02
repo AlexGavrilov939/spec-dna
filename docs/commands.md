@@ -589,22 +589,22 @@ With `--json`, the command prints 1 object on the standard output, and a differe
 
 ### system build --check --base
 
-`system build --check --base <rev>` skips the run of LikeC4 when nothing that LikeC4 reads has changed since the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). `<rev>` is any name that git resolves to a commit, such as `origin/main` or a commit id. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
+`system build --check --base <rev>` skips the run of LikeC4 when nothing that LikeC4 reads has changed since the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). `<rev>` is a name that git resolves to a commit, such as `origin/main` or a commit id. A form that git cannot resolve to a commit, such as `:/text`, is refused: the command runs the whole check. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
 
-The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit, by content and not by `git diff`, so a file that git ignores is still read (the export, the stamp and the script):
+The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit. It compares content, not `git diff`, so a file that git ignores counts:
 
-1. The hash of the sources of the model: the hash that the stamp holds, computed from the files of the commit and from the files of the working tree.
+1. The files of the model: each file below the folder `[system] model`, as a path and bytes. The commit has its tracked files. The working tree has each file on the disk, also a file that git ignores, because LikeC4 reads it. Any file counts, not only the sources that the stamp hashes: LikeC4 also reads, for example, `.likec4rc`, `likec4.config.mjs` and a file of another extension. The item also differs if a symbolic link or a submodule is below the folder in the commit or on the disk (the command follows no link), or if a file of the folder whose name starts with `likec4.config` or is `.likec4rc` has the text `include` on either side, because LikeC4 can then read files outside the folder.
 2. The bytes of the export.
 3. The bytes of the stamp.
 4. The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree.
-5. The bytes of the script that `[system] command` names, if the value has a `/`. A value with no `/` is a name on the search path, and it has no item.
+5. The bytes of the script that `[system] command` names, and its executable bit, if the value has a `/`. A value with no `/` is a name on the search path, and it has no item.
 
 A file that is absent in the commit or in the working tree differs. A path of the script that a commit cannot hold (an absolute path, or a path with `..`) always differs, so it never skips. An export that git ignores, with `tracked = false`, is absent in the commit, so it never skips.
 
 If the 5 items are equal, the command does not start LikeC4, writes no file and exits with 0. It prints 1 line on the standard output:
 
 ```text
-.spec-dna/system.json: skipped LikeC4 1.62.0: the hash of the sources, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
+.spec-dna/system.json: skipped LikeC4 1.62.0: the files of the model, the export, the stamp, the table [system] and the script of `[system] command` (if it names one) are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
 ```
 
 If 1 item differs, or git cannot read `<rev>` as a commit, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that names the first item that differs, in the order above:
@@ -613,13 +613,19 @@ If 1 item differs, or git cannot read `<rev>` as a commit, the command runs the 
 spec-dna: note: system build --check: the export differs from `origin/main`; it runs LikeC4
 ```
 
-The result, the output and the exit codes are then those of the whole check. A hand edit of the export, also with a new stamp that matches the edited export, differs from the export of the commit, so it runs the whole check and fails with exit code 1. An edit of a file that is no item does not run LikeC4: another file of the tree, or a file of the model folder that is no source.
+The result, the output and the exit codes are then those of the whole check. A hand edit of the export, also with a new stamp that matches the edited export, differs from the export of the commit, so it runs the whole check and fails with exit code 1. An edit of a file below the model folder, of `[system]` or of the script does the same. An edit of a file outside the model folder, or outside the other 4 items, does not run LikeC4.
 
-With `--json`, the object has the 6 keys of `--check` and 2 more: `skipped` (`true` if the command skipped LikeC4) and `base` (`<rev>` as given). Without `--base`, the output has no such keys.
+With `--json`, the object has the 6 keys of `--check` and 2 more: `skipped` (`true` if the command skipped LikeC4) and `base` (`<rev>` as given). With `--base`, each object has these 2 keys, also the object of a stop by step 2. Without `--base`, the output has no such keys.
 
 What the skip assumes: the commit `<rev>` itself passed `system build --check`. The command does not prove this. What it does not compare: the program that the script starts, the version of Node, and the variable `SPEC_DNA_LIKEC4`. A change of one of these does not run LikeC4. Use `--base` for the check of a pull request against its target branch, and run the whole check on the target branch.
 
-One run on one machine, with LikeC4 1.62.0 and the release build, on the repository of spec-dna: 5 runs of a skip took 60 to 76 ms, and 5 runs of the whole check took 913 to 1063 ms. The time of the whole check depends on the model and on LikeC4.
+These limits keep the skip safe, and they can stop it when nothing changed:
+
+- With `core.autocrlf=true`, the files on the disk differ from the files of the commit, so an unchanged checkout never skips.
+- A script, or a source, that is a link in the commit never skips.
+- A file below the model folder that git ignores, or junk there such as `.DS_Store`, stops the skip.
+
+One run on one machine, with LikeC4 1.62.0 and the release build, on the repository of spec-dna (a model folder of 1 file): 5 runs of a skip took 40 to 49 ms, and 5 runs of the whole check took 939 to 965 ms. The skip walks the model folder and runs a few git commands, so its time grows with the files below the folder. The time of the whole check depends on the model and on LikeC4.
 
 ## context
 
