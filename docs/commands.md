@@ -486,7 +486,7 @@ Two warnings go to stderr. They do not stop the command, and the stamp is writte
 
 ```text
 spec-dna system build [--json]
-spec-dna system build --check [--json]
+spec-dna system build --check [--base <rev>] [--json]
 ```
 
 `system build` makes the JSON export of the LikeC4 model of the project, and writes its stamp ([ADR 0063](adr/0063-the-system-model-is-a-likec4-export.md), [The table `system`](config.md#the-table-system)). `check` never starts LikeC4. With the table `[system]`, `check` reads the export and the stamp, and gives SD651 to SD655 ([The system model](diagnostics.md#the-system-model-sd651-to-sd655)). CI must run `spec-dna system build` before `check`. With `[system] tracked = true`, CI can run `spec-dna system build --check` instead.
@@ -585,7 +585,41 @@ spec-dna: system build --check: the element `shop.db` has another value of the f
 
 With `--json`, the command prints 1 object on the standard output, and a difference also prints its line on the standard error. The keys are `ok`, `export`, `likec4`, `elements`, `relations` and `difference`. `elements` and `relations` are the counts of the export on the disk. They are `null` if step 2 stops the command. `difference` is a string, or `null` if `ok` is `true`. A stop of step 1 or step 3 (exit code 3, 4, or 1 for a failed run of LikeC4) prints no object. The exit codes are the codes of the command without `--json`.
 
-`--check` takes no other option than `--json` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` starts the same program as `system build`, and so it needs Node when the program is `npx`. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
+`--check` takes no other option than `--json` and `--base` (and `--no-cache`, which each command takes). Another option gives exit code 2, and so does `--check` on another command. `--check` starts the same program as `system build`, and so it needs Node when the program is `npx`. It needs no `tracked = true`: it reads the export that the table names. `check` says if the export is fresh. `--check` says if the export is true. A CI job for a committed export runs both ([CI with a committed export](guides/system-model.md#ci-with-a-committed-export)).
+
+### system build --check --base
+
+`system build --check --base <rev>` skips the run of LikeC4 when nothing that LikeC4 reads has changed since the commit `<rev>` ([ADR 0065](adr/0065-a-stable-export-and-a-cheap-check.md)). `<rev>` is any name that git resolves to a commit, such as `origin/main` or a commit id. `--base` needs `--check`: `system build --base <rev>` with no `--check` gives exit code 2, and it starts no program.
+
+The command first does steps 1 and 2 of `--check`. It stops with exit code 3 if `[system] likec4` is absent. It stops with exit code 1 and the cause if the export is stale or unreadable, and it does not skip. It refuses a link in the path of the export, the stamp or the model. Then it compares 5 items of the working tree with their state in the commit, by content and not by `git diff`, so a file that git ignores counts:
+
+1. The hash of the sources of the model: the hash that the stamp holds, computed from the files of the commit and from the files of the working tree.
+2. The bytes of the export.
+3. The bytes of the stamp.
+4. The table `[system]`: all its keys, read from `spec-dna.toml` of the commit and of the working tree.
+5. The bytes of the script that `[system] command` names, if the value has a `/`. A value with no `/` is a name on the search path, and it has no item.
+
+A file that is absent in the commit or in the working tree differs. An export that git ignores, with `tracked = false`, is absent in the commit, so it never skips.
+
+If the 5 items are equal, the command does not start LikeC4, writes no file and exits with 0. It prints 1 line on the standard output:
+
+```text
+.spec-dna/system.json: skipped LikeC4 1.62.0: the hash of the sources, the export, the stamp, the table [system] and the script are equal to those of `origin/main`; this is safe only if `origin/main` passed `system build --check`
+```
+
+If 1 item differs, or git cannot read `<rev>` as a commit, the command runs the whole check, as without `--base`. It first prints 1 line on the standard error that names the first item that differs, in the order above:
+
+```text
+spec-dna: note: system build --check: the export differs from `origin/main`; it runs LikeC4
+```
+
+The result, the output and the exit codes are then those of the whole check. A hand edit of the export, also with a new stamp that matches the edited export, differs from the export of the commit, so it runs the whole check and fails with exit code 1. An edit of a file that is no item does not run LikeC4: another file of the tree, or a file of the model folder that is no source.
+
+With `--json`, the object has the 6 keys of `--check` and 2 more: `skipped` (`true` if the command skipped LikeC4) and `base` (`<rev>` as given). Without `--base`, the output has no such keys.
+
+What the skip assumes: the commit `<rev>` itself passed `system build --check`. The command does not prove this. What it does not compare: the program that the script starts, the version of Node, and the variable `SPEC_DNA_LIKEC4`. A change of one of these does not run LikeC4. Use `--base` for the check of a pull request against its target branch, and run the whole check on the target branch.
+
+One run on one machine, with LikeC4 1.62.0 and the release build, on the repository of spec-dna: 5 runs of a skip took 60 to 76 ms, and 5 runs of the whole check took 913 to 1063 ms. The time of the whole check depends on the model and on LikeC4.
 
 ## context
 
@@ -3728,7 +3762,7 @@ import speckit|openspec [--dry-run] [--skip-open] [--areas <file>] [--keep none|
 check [--base <rev>] [--all] [--lint] [--staged] [--reports]
 evidence run [--json] -- <program> [<arg>...]
 evidence stamp [--json]
-system build [--json] [--check]
+system build [--json] [--check] [--base <rev>]
 context <target>... [--path <file>]... [--budget <chars>] [--query <text>] [--group <name>] [--include-inactive]
 context --query <text> [--budget <chars>] [--group <name>] [--include-inactive]
 show <id>[#<anchor>] [--reports]
