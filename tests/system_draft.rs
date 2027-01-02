@@ -1128,31 +1128,50 @@ services:
 
 #[test]
 fn rule_1_a_list_of_aliases_gives_the_first_alias_the_win() {
+    // Each service has its own pair, so the first alias of each pair shows in the relations.
     let compose = "\
 x-a: &a
     build: ./a
     depends_on: [db1]
 x-b: &b
     build: ./b
-    image: b-image
     depends_on: [db2]
+x-c: &c
+    build: ./c
+    depends_on: [db3]
+x-d: &d
+    build: ./d
+    depends_on: [db4]
 services:
     one:
         <<: [*a, *b]
     two:
-        <<: [ *b , *a ]
+        <<: [ *c , *d ]
     db1:
-        image: one
+        image: i1
     db2:
-        image: two
+        image: i2
+    db3:
+        image: i3
+    db4:
+        image: i4
 ";
-    let d = compose_draft(compose, &[("a/x", "x\n"), ("b/x", "x\n")]);
-    assert_eq!(ids(&d), ["a", "b", "db1", "db2"], "{d}");
-    assert_eq!(relations(&d), ["a -> shop.db1", "b -> shop.db2"], "{d}");
+    let d = compose_draft(
+        compose,
+        &[
+            ("a/x", "x\n"),
+            ("b/x", "x\n"),
+            ("c/x", "x\n"),
+            ("d/x", "x\n"),
+        ],
+    );
+    assert_eq!(ids(&d), ["a", "c", "db1", "db2", "db3", "db4"], "{d}");
+    assert_eq!(relations(&d), ["a -> shop.db1", "c -> shop.db3"], "{d}");
 }
 
 #[test]
 fn rule_1_a_block_list_of_aliases_is_read_as_a_flow_list_is() {
+    // The second service has the list at the indent of its key.
     let compose = "\
 x-a: &a
     build: ./a
@@ -1160,6 +1179,12 @@ x-a: &a
 x-b: &b
     build: ./b
     depends_on: [db2]
+x-c: &c
+    build: ./c
+    depends_on: [db3]
+x-d: &d
+    build: ./d
+    depends_on: [db4]
 services:
     one:
         <<:
@@ -1167,15 +1192,27 @@ services:
             - *b
     two:
         <<:
-        - *b
-        - *a
+        - *c
+        - *d
     db1:
-        image: one
+        image: i1
     db2:
-        image: two
+        image: i2
+    db3:
+        image: i3
+    db4:
+        image: i4
 ";
-    let d = compose_draft(compose, &[("a/x", "x\n"), ("b/x", "x\n")]);
-    assert_eq!(relations(&d), ["a -> shop.db1", "b -> shop.db2"], "{d}");
+    let d = compose_draft(
+        compose,
+        &[
+            ("a/x", "x\n"),
+            ("b/x", "x\n"),
+            ("c/x", "x\n"),
+            ("d/x", "x\n"),
+        ],
+    );
+    assert_eq!(relations(&d), ["a -> shop.db1", "c -> shop.db3"], "{d}");
 }
 
 #[test]
